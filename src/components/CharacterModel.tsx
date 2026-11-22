@@ -33,8 +33,8 @@ export const partConfigs: Record<PartId, any> = {
   },
   upper_arm: {
     color: '#4CFF00',
-    inputBox: { left: '102%', top: '20%' },
-    lineStart: { x: '104%', y: '20%' },
+    inputBox: { left: '102%', top: '15%' },
+    lineStart: { x: '104%', y: '15%' },
     target: { x: '74%', y: '43.52%' }
   },
   lower_arm: {
@@ -45,8 +45,8 @@ export const partConfigs: Record<PartId, any> = {
   },
   leg: {
     color: '#B200FF',
-    inputBox: { left: '102%', top: '80%' },
-    lineStart: { x: '104%', y: '80%' },
+    inputBox: { left: '102%', top: '85%' },
+    lineStart: { x: '104%', y: '85%' },
     target: { x: '58%', y: '85.74%' }
   }
 };

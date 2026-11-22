@@ -67,6 +67,7 @@ body {
   background-color: var(--bg-color);
   color: var(--text-color);
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 body[data-lang="th"] {
@@ -81,7 +82,10 @@ body[data-lang="hi"] {
   font-family: 'Noto Sans Devanagari', 'Mukta', 'Hind', sans-serif;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+}
 
 .app-container {
   max-width: 1400px;
@@ -562,6 +566,7 @@ input[type="number"] {
   align-items: center;
   padding: 2rem 0;
   overflow: hidden; /* Prevent strange scrollbars, we guarantee fit */
+  container-type: inline-size;
 }
 
 .character-images-wrapper {
@@ -616,11 +621,13 @@ input[type="number"] {
   width: 75%; /* 75% of 38% wrapper = 28.5% of outer. Perfectly fits in 31% margin */
   min-width: 60px;
   max-width: 130px;
-  height: clamp(55px, 6vw, 70px);
+  height: 28%;
+  min-height: 36px;
+  max-height: 70px;
   background: var(--input-bg);
   border: 2px solid var(--input-border);
   border-radius: 6px;
-  padding: 0.3rem 0;
+  padding: clamp(2px, 0.8cqw, 6px) 0;
   z-index: 10;
   transition: all 0.3s;
   cursor: pointer;
@@ -628,7 +635,7 @@ input[type="number"] {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 0.2rem;
+  gap: clamp(1px, 0.4cqw, 4px);
   transform: translateY(-50%); /* Centered vertically against top % */
 }
 
@@ -638,7 +645,7 @@ input[type="number"] {
 }
 
 .part-label {
-  font-size: clamp(0.6rem, 2vw, 1rem);
+  font-size: clamp(0.55rem, 2.2cqw, 1rem);
   font-weight: bold;
   text-transform: uppercase;
   margin-bottom: 0;
@@ -656,7 +663,7 @@ input[type="number"] {
   border-bottom: 1px solid var(--border-color);
   color: var(--text-color);
   font-family: inherit;
-  font-size: clamp(1.1rem, 3vw, 1.4rem);
+  font-size: clamp(0.85rem, 3.2cqw, 1.4rem);
   text-align: center;
   outline: none;
   padding: 0;
@@ -881,16 +888,7 @@ input[type="number"] {
   }
   .floating-input-box {
     width: 38%; /* relative to 55% wrapper, fits in 22.5% margin */
-    padding: 0.1rem 0;
     min-width: 45px;
-  }
-  .part-label {
-    font-size: 0.65rem;
-    margin-bottom: 0;
-  }
-  .floating-input-box input {
-    font-size: 1rem;
-    padding: 0;
   }
   .model-layout-container {
     min-height: 250px;
