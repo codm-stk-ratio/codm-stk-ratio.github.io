@@ -347,6 +347,7 @@ function App() {
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
   const lastHeaderPointerTypeRef = useRef<string>('mouse');
+  const lastCellDeleteEditAtRef = useRef<number>(0);
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
@@ -836,9 +837,7 @@ function App() {
     setExtractedRanges(reindexed);
     setSelectedRangeIndex(nextIdx);
     setDamages({ ...reindexed[nextIdx].damages });
-    setHoveredColIdx((curr) =>
-      curr !== null && (colIdx === prev.length - 1 || curr >= reindexed.length) ? null : curr
-    );
+    setHoveredColIdx(null);
   };
 
   const deleteRangeRef = useRef<(colIdx: number) => void>(() => {});
@@ -850,22 +849,42 @@ function App() {
         setRangeEditor(null);
         return;
       }
-      if (e.key !== 'Delete') return;
+      const isDeleteKey = e.key === 'Delete' || e.key === 'Del' || e.code === 'Delete';
+      const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const isHeaderBackspace =
+        e.key === 'Backspace' && Boolean(activeEl?.classList.contains('range-col-header'));
+
+      if (!isDeleteKey && !isHeaderBackspace) return;
       if (extractedRanges.length <= 1) return;
       if (modalState !== 'none' || rangeEditor !== null || dialogConfig.isOpen) return;
 
-      const isBlockedTarget = (el: EventTarget | null) => {
-        if (!(el instanceof HTMLElement)) return false;
-        const tag = el.tagName;
-        return (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          el.isContentEditable ||
-          Boolean(el.closest('.table-bot-panel, .modal-overlay'))
-        );
-      };
-      if (isBlockedTarget(document.activeElement) || isBlockedTarget(e.target)) return;
+      const targetEl = e.target instanceof HTMLElement ? e.target : null;
+      if (
+        activeEl?.closest('.table-bot-panel, .modal-overlay') ||
+        targetEl?.closest('.table-bot-panel, .modal-overlay')
+      ) {
+        return;
+      }
+
+      const focusedCellInput = activeEl?.classList.contains('range-cell-input')
+        ? (activeEl as HTMLInputElement)
+        : null;
+      if (focusedCellInput) {
+        const sStart = focusedCellInput.selectionStart ?? 0;
+        const sEnd = focusedCellInput.selectionEnd ?? 0;
+        const valLen = focusedCellInput.value.length;
+        const hasEditableForwardText = sStart !== sEnd || sStart < valLen;
+        if (hasEditableForwardText || Date.now() - lastCellDeleteEditAtRef.current <= 800) {
+          lastCellDeleteEditAtRef.current = Date.now();
+          return;
+        }
+      } else if (
+        hoveredColIdx === null &&
+        ((activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) ||
+          (targetEl && (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.isContentEditable)))
+      ) {
+        return;
+      }
 
       const targetCol = hoveredColIdx !== null ? hoveredColIdx : selectedRangeIndex;
       if (targetCol < 0 || targetCol >= extractedRanges.length) return;
@@ -1716,6 +1735,12 @@ function App() {
                                 setHoveredColIdx(idx);
                                 setHoveredDividerIdx(null);
                               }}
+                              onMouseMove={() => {
+                                if (hoveredColIdx !== idx) {
+                                  setHoveredColIdx(idx);
+                                  setHoveredDividerIdx(null);
+                                }
+                              }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === ' ') {
                                   e.preventDefault();
@@ -1831,6 +1856,12 @@ function App() {
                                     setHoveredColIdx(idx);
                                     setHoveredDividerIdx(null);
                                   }}
+                                  onMouseMove={() => {
+                                    if (hoveredColIdx !== idx) {
+                                      setHoveredColIdx(idx);
+                                      setHoveredDividerIdx(null);
+                                    }
+                                  }}
                                   onClick={() => handleSelectRange(idx)}
                                 >
                                   <input
@@ -1841,7 +1872,17 @@ function App() {
                                     value={r.damages[partId]}
                                     onFocus={() => handleSelectRange(idx)}
                                     onKeyDown={(e) => {
-                                      if (e.key === 'Escape') e.currentTarget.blur();
+                                      if (e.key === 'Escape') {
+                                        e.currentTarget.blur();
+                                        return;
+                                      }
+                                      if (e.key === 'Backspace') {
+                                        const sStart = e.currentTarget.selectionStart ?? 0;
+                                        const sEnd = e.currentTarget.selectionEnd ?? 0;
+                                        if (sStart > 0 || sStart !== sEnd) {
+                                          lastCellDeleteEditAtRef.current = Date.now();
+                                        }
+                                      }
                                     }}
                                     onChange={(e) => handleRangeCellChange(idx, partId, e.target.value)}
                                     placeholder="--"
