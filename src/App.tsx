@@ -4,6 +4,14 @@ import type { PartId } from './components/CharacterModel';
 import { calculateKillProbabilities, calculateCombinations } from './utils/ttkMath';
 import type { BodyPartStats } from './utils/ttkMath';
 import { scanDamageImageFile, DAMAGE_TABLE_PARTS, type ExtractedRange } from './utils/imageScanner';
+import {
+  API_PROVIDERS,
+  API_PROVIDER_LIST,
+  detectProviderFromKey,
+  requestDamageTableEdit,
+  type ApiProviderId,
+  type TableEditState,
+} from './utils/tableAssistant';
 import { translations, languageNames, type Locale } from './locales';
 import './index.css';
 
@@ -282,6 +290,172 @@ function App() {
   const [isDraggingImage, setIsDraggingImage] = useState<boolean>(false);
   const [newBuildName, setNewBuildName] = useState<string>('');
 
+  // --- Silent Table Assistant Widget State ---
+  const [botOpen, setBotOpen] = useState<boolean>(false);
+  const [botInput, setBotInput] = useState<string>('');
+  const [botLoading, setBotLoading] = useState<boolean>(false);
+  const [botError, setBotError] = useState<string>('');
+  const [botProvider, setBotProvider] = useState<ApiProviderId>(() => {
+    const saved = localStorage.getItem('aiProvider') as ApiProviderId | null;
+    return saved && API_PROVIDERS[saved] ? saved : 'gemini';
+  });
+  const [botApiKey, setBotApiKey] = useState<string>(() => {
+    const saved = localStorage.getItem('aiApiKey') || localStorage.getItem('geminiApiKey') || '';
+    if (saved) return saved;
+    const envKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) || '';
+    return envKey.trim();
+  });
+  const [botModels, setBotModels] = useState<Partial<Record<ApiProviderId, string>>>(() => {
+    try {
+      const saved = localStorage.getItem('aiModelsByProvider');
+      return saved ? (JSON.parse(saved) as Partial<Record<ApiProviderId, string>>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [botEndpoints, setBotEndpoints] = useState<Partial<Record<ApiProviderId, string>>>(() => {
+    try {
+      const saved = localStorage.getItem('aiEndpointsByProvider');
+      if (saved) return JSON.parse(saved) as Partial<Record<ApiProviderId, string>>;
+      const legacyProxy = localStorage.getItem('geminiProxyUrl') || '';
+      return legacyProxy ? { gemini: legacyProxy } : {};
+    } catch {
+      return {};
+    }
+  });
+  const [botSettingsOpen, setBotSettingsOpen] = useState<boolean>(() => {
+    const savedKey = localStorage.getItem('aiApiKey') || localStorage.getItem('geminiApiKey') || '';
+    const envKey = (import.meta.env.VITE_GEMINI_API_KEY as string | undefined) || '';
+    const savedProvider = (localStorage.getItem('aiProvider') as ApiProviderId | null) || 'gemini';
+    const savedEndpoints = localStorage.getItem('aiEndpointsByProvider') || localStorage.getItem('geminiProxyUrl') || '';
+    return !(savedKey || envKey.trim() || (savedProvider === 'custom' && savedEndpoints));
+  });
+  const [botUndoSnapshot, setBotUndoSnapshot] = useState<TableEditState | null>(null);
+  const [botFlash, setBotFlash] = useState<boolean>(false);
+
+  // --- Manual Damage Table Editing State ---
+  const [hoveredDividerIdx, setHoveredDividerIdx] = useState<number | null>(null);
+  const [rangeEditor, setRangeEditor] = useState<{
+    kind: 'boundary' | 'column';
+    colIdx: number;
+    boundaryVal: string;
+    startVal: string;
+    endVal: string;
+  } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef<boolean>(false);
+  const lastHeaderPointerTypeRef = useRef<string>('mouse');
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearLongPressTimer();
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('aiProvider', botProvider);
+  }, [botProvider]);
+
+  useEffect(() => {
+    localStorage.setItem('aiApiKey', botApiKey);
+  }, [botApiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('aiModelsByProvider', JSON.stringify(botModels));
+  }, [botModels]);
+
+  useEffect(() => {
+    localStorage.setItem('aiEndpointsByProvider', JSON.stringify(botEndpoints));
+  }, [botEndpoints]);
+
+  const currentProviderConfig = API_PROVIDERS[botProvider] || API_PROVIDERS.gemini;
+  const currentBotModel = botModels[botProvider] || '';
+  const currentBotEndpoint = botEndpoints[botProvider] || '';
+
+  const handleBotApiKeyChange = (val: string) => {
+    setBotApiKey(val);
+    setBotError('');
+    const detected = detectProviderFromKey(val, botProvider);
+    if (detected && detected !== botProvider) {
+      setBotProvider(detected);
+    }
+  };
+
+  const handleBotSubmit = async () => {
+    const instruction = botInput.trim();
+    if (!instruction || botLoading) return;
+    if (currentProviderConfig.id === 'custom' && !currentBotEndpoint.trim()) {
+      setBotSettingsOpen(true);
+      setBotError(t('bot.err_no_endpoint'));
+      return;
+    }
+    if (currentProviderConfig.requiresKey && !botApiKey.trim() && !currentBotEndpoint.trim()) {
+      setBotSettingsOpen(true);
+      setBotError(t('bot.err_no_key'));
+      return;
+    }
+
+    setBotLoading(true);
+    setBotError('');
+    try {
+      const currentSnapshot: TableEditState = {
+        damages: { ...damages },
+        ranges: extractedRanges.map((r) => ({ ...r, damages: { ...r.damages } })),
+        selectedRangeIndex,
+      };
+      const result = await requestDamageTableEdit({
+        instruction,
+        provider: botProvider,
+        apiKey: botApiKey,
+        model: currentBotModel,
+        endpointUrl: currentBotEndpoint,
+        state: currentSnapshot,
+        mode,
+        health,
+      });
+      if (result.changed) {
+        setBotUndoSnapshot(currentSnapshot);
+        setDamages(result.nextState.damages);
+        setExtractedRanges(result.nextState.ranges);
+        setSelectedRangeIndex(result.nextState.selectedRangeIndex);
+        setBotFlash(true);
+        setTimeout(() => setBotFlash(false), 900);
+      }
+      setBotInput('');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg === 'NO_KEY') {
+        setBotSettingsOpen(true);
+        setBotError(t('bot.err_no_key'));
+      } else if (msg === 'NO_ENDPOINT') {
+        setBotSettingsOpen(true);
+        setBotError(t('bot.err_no_endpoint'));
+      } else if (msg === 'CORS_OR_NETWORK') {
+        setBotSettingsOpen(true);
+        setBotError(t('bot.err_cors'));
+      } else {
+        setBotError(msg ? `${t('bot.err_failed')} (${msg})` : t('bot.err_failed'));
+      }
+    } finally {
+      setBotLoading(false);
+    }
+  };
+
+  const handleBotUndo = () => {
+    if (!botUndoSnapshot || botLoading) return;
+    setDamages(botUndoSnapshot.damages);
+    setExtractedRanges(botUndoSnapshot.ranges);
+    setSelectedRangeIndex(botUndoSnapshot.selectedRangeIndex);
+    setBotUndoSnapshot(null);
+    setBotError('');
+  };
+
   useEffect(() => {
     localStorage.setItem('showChartPercent', String(showChartPercent));
   }, [showChartPercent]);
@@ -507,6 +681,178 @@ function App() {
         );
       });
     }
+  };
+
+  const handleRangeCellChange = (rangeIdx: number, partId: PartId, value: string) => {
+    if (value !== '' && !/^\d*\.?\d*$/.test(value)) return;
+    const target = extractedRanges[rangeIdx];
+    if (!target) return;
+    const updatedDamages = { ...target.damages, [partId]: value };
+    setExtractedRanges(prev =>
+      prev.map((r, i) => (i === rangeIdx ? { ...r, damages: { ...r.damages, [partId]: value } } : r))
+    );
+    setSelectedRangeIndex(rangeIdx);
+    setDamages(updatedDamages);
+  };
+
+  const handleCreateManualTable = () => {
+    const baseDamages = { ...damages };
+    setExtractedRanges([
+      { rangeIndex: 1, from: '0', to: '20', damages: { ...baseDamages } },
+      { rangeIndex: 2, from: '20', to: '300', damages: { ...baseDamages } },
+    ]);
+    setSelectedRangeIndex(0);
+  };
+
+  const insertRangeAfter = (colIdx: number) => {
+    if (colIdx < 0 || colIdx >= extractedRanges.length) return;
+    const prev = extractedRanges;
+    const cur = prev[colIdx];
+    let nextRanges: ExtractedRange[];
+
+    if (colIdx < prev.length - 1) {
+      const nextCol = prev[colIdx + 1];
+      const bStr = cur.to ?? nextCol.from;
+      const bNum = parseFloat(bStr || '');
+      const eNum = parseFloat(nextCol.to || '');
+      let insertedFrom = bStr;
+      let insertedTo: string | undefined;
+      let updatedNextFrom = nextCol.from;
+
+      if (bStr !== undefined && !isNaN(bNum) && !isNaN(eNum) && eNum > bNum) {
+        const splitNum = eNum - bNum <= 40 ? (bNum + eNum) / 2 : bNum + 15;
+        const splitStr = parseFloat(splitNum.toFixed(1)).toString();
+        insertedTo = splitStr;
+        updatedNextFrom = splitStr;
+      }
+
+      const inserted: ExtractedRange = {
+        rangeIndex: colIdx + 2,
+        ...(insertedFrom !== undefined ? { from: insertedFrom } : {}),
+        ...(insertedTo !== undefined ? { to: insertedTo } : {}),
+        damages: { ...cur.damages },
+      };
+
+      const updatedNext: ExtractedRange = {
+        ...nextCol,
+        ...(updatedNextFrom !== undefined ? { from: updatedNextFrom } : {}),
+      };
+
+      nextRanges = [
+        ...prev.slice(0, colIdx + 1),
+        inserted,
+        updatedNext,
+        ...prev.slice(colIdx + 2),
+      ].map((r, i) => ({ ...r, rangeIndex: i + 1 }));
+    } else {
+      const aNum = parseFloat(cur.from || '');
+      const eNum = parseFloat(cur.to || '');
+      let updatedCurTo = cur.to;
+      let insertedFrom: string | undefined;
+      let insertedTo = cur.to;
+
+      if (!isNaN(aNum) && !isNaN(eNum) && eNum > aNum) {
+        const splitNum = eNum - aNum <= 40 ? (aNum + eNum) / 2 : Math.min(eNum - 1, aNum + 15);
+        const splitStr = parseFloat(splitNum.toFixed(1)).toString();
+        updatedCurTo = splitStr;
+        insertedFrom = splitStr;
+      }
+
+      const updatedCur: ExtractedRange = {
+        ...cur,
+        ...(updatedCurTo !== undefined ? { to: updatedCurTo } : {}),
+      };
+
+      const inserted: ExtractedRange = {
+        rangeIndex: colIdx + 2,
+        ...(insertedFrom !== undefined ? { from: insertedFrom } : {}),
+        ...(insertedTo !== undefined ? { to: insertedTo } : {}),
+        damages: { ...cur.damages },
+      };
+
+      nextRanges = [
+        ...prev.slice(0, colIdx),
+        updatedCur,
+        inserted,
+      ].map((r, i) => ({ ...r, rangeIndex: i + 1 }));
+    }
+
+    setExtractedRanges(nextRanges);
+    setSelectedRangeIndex(colIdx + 1);
+    setDamages({ ...nextRanges[colIdx + 1].damages });
+  };
+
+  const handleDeleteRange = (colIdx: number) => {
+    if (extractedRanges.length <= 1 || colIdx < 0 || colIdx >= extractedRanges.length) return;
+    const prev = extractedRanges;
+    const nextRanges = prev
+      .filter((_, i) => i !== colIdx)
+      .map((r) => ({ ...r, damages: { ...r.damages } }));
+
+    if (colIdx > 0 && colIdx < prev.length - 1) {
+      const mergedVal = prev[colIdx - 1].to;
+      if (mergedVal !== undefined) {
+        nextRanges[colIdx].from = mergedVal;
+      }
+    }
+
+    const reindexed = nextRanges.map((r, i) => ({ ...r, rangeIndex: i + 1 }));
+    const nextIdx = Math.min(colIdx, reindexed.length - 1);
+    setExtractedRanges(reindexed);
+    setSelectedRangeIndex(nextIdx);
+    setDamages({ ...reindexed[nextIdx].damages });
+  };
+
+  const openRangeEditor = (kind: 'boundary' | 'column', colIdx: number) => {
+    if (colIdx < 0 || colIdx >= extractedRanges.length) return;
+    const cur = extractedRanges[colIdx];
+    const hasNext = colIdx < extractedRanges.length - 1;
+    const nextCol = hasNext ? extractedRanges[colIdx + 1] : undefined;
+    setRangeEditor({
+      kind,
+      colIdx,
+      boundaryVal: hasNext ? (cur.to ?? nextCol?.from ?? '') : '',
+      startVal: cur.from ?? '',
+      endVal: hasNext ? (nextCol?.to ?? '') : (cur.to ?? ''),
+    });
+  };
+
+  const handleSaveRangeEditor = () => {
+    if (!rangeEditor) return;
+    const { colIdx, boundaryVal, startVal, endVal } = rangeEditor;
+    const hasNext = colIdx < extractedRanges.length - 1;
+    const cleanNum = (s: string) => {
+      const tStr = s.trim();
+      if (tStr === '' || !/^\d+(\.\d+)?$/.test(tStr)) return undefined;
+      return tStr;
+    };
+
+    const nextRanges = extractedRanges.map((r) => ({ ...r, damages: { ...r.damages } }));
+    const bClean = cleanNum(boundaryVal);
+    const sClean = cleanNum(startVal);
+    const eClean = cleanNum(endVal);
+
+    if (hasNext) {
+      nextRanges[colIdx].to = bClean;
+      nextRanges[colIdx + 1].from = bClean;
+      if (colIdx === 0) {
+        nextRanges[0].from = sClean;
+      }
+      if (colIdx + 1 === nextRanges.length - 1) {
+        nextRanges[colIdx + 1].to = eClean;
+      }
+    } else if (nextRanges[colIdx]) {
+      if (colIdx === 0) {
+        nextRanges[colIdx].from = sClean;
+      } else {
+        nextRanges[colIdx].from = sClean;
+        nextRanges[colIdx - 1].to = sClean;
+      }
+      nextRanges[colIdx].to = eClean;
+    }
+
+    setExtractedRanges(nextRanges);
+    setRangeEditor(null);
   };
 
   const { probResults, combinations, maxSTK, isReady } = useMemo(() => {
@@ -1212,6 +1558,11 @@ function App() {
               <button className="btn" onClick={() => setModalState('load')} disabled={savedBuilds.length === 0}>
                 {t('btn.load_build')} ({savedBuilds.length})
               </button>
+              {extractedRanges.length === 0 && (
+                <button type="button" className="btn" onClick={handleCreateManualTable}>
+                  {t('btn.create_table')}
+                </button>
+              )}
               <button className="btn" onClick={handleClearDamages}>{t('btn.clear_all')}</button>
             </div>
           </div>
@@ -1248,17 +1599,78 @@ function App() {
                       <th>{t('table.body_part')}</th>
                       {extractedRanges.map((r, idx) => {
                         const isActive = idx === selectedRangeIndex;
+                        const hasNext = idx < extractedRanges.length - 1;
                         return (
-                          <th
-                            key={r.rangeIndex}
-                            className={`range-col-header ${isActive ? 'active' : ''}`}
-                            onClick={() => handleSelectRange(idx)}
-                          >
-                            <div className="range-col-title">{t('range.simple', r.rangeIndex)}</div>
-                            {r.from !== undefined && r.to !== undefined && (
-                              <div className="range-col-dist">{r.from} - {r.to}m</div>
+                          <React.Fragment key={r.rangeIndex}>
+                            <th
+                              className={`range-col-header ${isActive ? 'active' : ''}`}
+                              onPointerDown={(e) => {
+                                lastHeaderPointerTypeRef.current = e.pointerType;
+                                longPressTriggeredRef.current = false;
+                                if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+                                longPressOriginRef.current = { x: e.clientX, y: e.clientY };
+                                clearLongPressTimer();
+                                longPressTimerRef.current = window.setTimeout(() => {
+                                  longPressTriggeredRef.current = true;
+                                  if (navigator.vibrate) navigator.vibrate(20);
+                                  openRangeEditor('column', idx);
+                                }, 450);
+                              }}
+                              onPointerMove={(e) => {
+                                if (!longPressOriginRef.current || longPressTimerRef.current === null) return;
+                                if (
+                                  Math.hypot(
+                                    e.clientX - longPressOriginRef.current.x,
+                                    e.clientY - longPressOriginRef.current.y
+                                  ) > 8
+                                ) {
+                                  clearLongPressTimer();
+                                }
+                              }}
+                              onPointerUp={clearLongPressTimer}
+                              onPointerCancel={clearLongPressTimer}
+                              onPointerLeave={clearLongPressTimer}
+                              onContextMenu={(e) => {
+                                if (
+                                  lastHeaderPointerTypeRef.current === 'touch' ||
+                                  lastHeaderPointerTypeRef.current === 'pen'
+                                ) {
+                                  e.preventDefault();
+                                }
+                              }}
+                              onClick={() => {
+                                if (longPressTriggeredRef.current) {
+                                  longPressTriggeredRef.current = false;
+                                  return;
+                                }
+                                handleSelectRange(idx);
+                              }}
+                            >
+                              <div className="range-col-title">{t('range.simple', r.rangeIndex)}</div>
+                              {r.from !== undefined && r.to !== undefined && (
+                                <div className="range-col-dist">{r.from} - {r.to}m</div>
+                              )}
+                            </th>
+                            {hasNext && (
+                              <th
+                                className={`range-divider-th ${hoveredDividerIdx === idx ? 'hovered' : ''}`}
+                                title={t('table.divider_tooltip')}
+                                onMouseEnter={() => setHoveredDividerIdx(idx)}
+                                onMouseLeave={() => setHoveredDividerIdx(null)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openRangeEditor('boundary', idx);
+                                }}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  insertRangeAfter(idx);
+                                }}
+                              >
+                                <span className="range-divider-pill">&#8644;</span>
+                              </th>
                             )}
-                          </th>
+                          </React.Fragment>
                         );
                       })}
                     </tr>
@@ -1276,15 +1688,43 @@ function App() {
                           </td>
                           {extractedRanges.map((r, idx) => {
                             const isActive = idx === selectedRangeIndex;
+                            const hasNext = idx < extractedRanges.length - 1;
                             return (
-                              <td
-                                key={r.rangeIndex}
-                                className={`range-val-cell ${isActive ? 'active' : ''}`}
-                                style={{ color: partColor }}
-                                onClick={() => handleSelectRange(idx)}
-                              >
-                                {r.damages[partId] || '--'}
-                              </td>
+                              <React.Fragment key={r.rangeIndex}>
+                                <td
+                                  className={`range-val-cell ${isActive ? 'active' : ''}`}
+                                  onClick={() => handleSelectRange(idx)}
+                                >
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    className="range-cell-input"
+                                    style={{ color: partColor }}
+                                    value={r.damages[partId]}
+                                    onFocus={() => handleSelectRange(idx)}
+                                    onChange={(e) => handleRangeCellChange(idx, partId, e.target.value)}
+                                    placeholder="--"
+                                    aria-label={`${t('range.simple', r.rangeIndex)} ${t(`part.${partId}`)}`}
+                                  />
+                                </td>
+                                {hasNext && (
+                                  <td
+                                    className={`range-divider-td ${hoveredDividerIdx === idx ? 'hovered' : ''}`}
+                                    title={t('table.divider_tooltip')}
+                                    onMouseEnter={() => setHoveredDividerIdx(idx)}
+                                    onMouseLeave={() => setHoveredDividerIdx(null)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openRangeEditor('boundary', idx);
+                                    }}
+                                    onContextMenu={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      insertRangeAfter(idx);
+                                    }}
+                                  />
+                                )}
+                              </React.Fragment>
                             );
                           })}
                         </tr>
@@ -1293,6 +1733,7 @@ function App() {
                   </tbody>
                 </table>
               </div>
+              <p className="table-manual-hint">{t('table.manual_hint')}</p>
             </div>
           )}
 
@@ -1952,6 +2393,324 @@ function App() {
         onClose={() => setDialogConfig(prev => ({ ...prev, isOpen: false }))} 
         t={t}
       />
+
+      {rangeEditor && (() => {
+        const { kind, colIdx, boundaryVal, startVal, endVal } = rangeEditor;
+        const hasNext = colIdx < extractedRanges.length - 1;
+        const curLabel = t('range.simple', colIdx + 1);
+        const nextLabel = hasNext ? t('range.simple', colIdx + 2) : '';
+        const isValidNum = (v: string) => v === '' || /^\d*\.?\d*$/.test(v);
+
+        return (
+          <div
+            className="modal-overlay"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setRangeEditor(null);
+            }}
+          >
+            <div className="modal-content" style={{ maxWidth: '420px', padding: '1.5rem' }}>
+              <div className="modal-header" style={{ marginBottom: '1rem' }}>
+                <h2 style={{ fontSize: '1.45rem' }}>
+                  {kind === 'boundary'
+                    ? t('modal.edit_boundary')
+                    : t('modal.edit_column', curLabel)}
+                </h2>
+                <button className="close-btn" onClick={() => setRangeEditor(null)}>
+                  &times;
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                {hasNext && (
+                  <div className="input-group" style={{ marginBottom: 0 }}>
+                    <label>{t('table.boundary_between', curLabel, nextLabel)}</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoFocus
+                      value={boundaryVal}
+                      onChange={(e) => {
+                        if (isValidNum(e.target.value)) {
+                          setRangeEditor((prev) => prev ? { ...prev, boundaryVal: e.target.value } : null);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveRangeEditor();
+                        }
+                      }}
+                      placeholder="e.g. 18.8"
+                    />
+                  </div>
+                )}
+
+                {(colIdx === 0 || !hasNext) && (
+                  <div className="input-group" style={{ marginBottom: 0 }}>
+                    <label>{t('table.range_from', curLabel)}</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={startVal}
+                      onChange={(e) => {
+                        if (isValidNum(e.target.value)) {
+                          setRangeEditor((prev) => prev ? { ...prev, startVal: e.target.value } : null);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveRangeEditor();
+                        }
+                      }}
+                      placeholder="0"
+                    />
+                  </div>
+                )}
+
+                {(!hasNext || colIdx + 1 === extractedRanges.length - 1) && (
+                  <div className="input-group" style={{ marginBottom: 0 }}>
+                    <label>{t('table.range_to', hasNext ? nextLabel : curLabel)}</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoFocus={!hasNext}
+                      value={endVal}
+                      onChange={(e) => {
+                        if (isValidNum(e.target.value)) {
+                          setRangeEditor((prev) => prev ? { ...prev, endVal: e.target.value } : null);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSaveRangeEditor();
+                        }
+                      }}
+                      placeholder="300"
+                    />
+                  </div>
+                )}
+
+                {kind === 'column' && (
+                  <div className="range-editor-actions-col">
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ borderColor: 'var(--accent-color)', color: 'var(--accent-color)', fontWeight: 700 }}
+                      onClick={() => {
+                        insertRangeAfter(colIdx);
+                        setRangeEditor(null);
+                      }}
+                    >
+                      {t('btn.add_range_after', curLabel)}
+                    </button>
+                    {extractedRanges.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ backgroundColor: '#d32f2f', borderColor: '#d32f2f', color: 'white' }}
+                        onClick={() => {
+                          handleDeleteRange(colIdx);
+                          setRangeEditor(null);
+                        }}
+                      >
+                        {t('btn.delete_range', curLabel)}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.4rem' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setRangeEditor(null)}
+                  >
+                    {t('btn.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      backgroundColor: 'var(--accent-color)',
+                      borderColor: 'var(--accent-color)',
+                      color: 'var(--accent-text-color)',
+                      fontWeight: 700,
+                    }}
+                    onClick={handleSaveRangeEditor}
+                  >
+                    {t('btn.save_changes')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      <div className="table-bot-container">
+        {botOpen ? (
+          <div className={`table-bot-panel ${botFlash ? 'flashed' : ''}`}>
+            <div className="table-bot-header">
+              <div className="table-bot-title">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path>
+                </svg>
+                <span>{t('bot.title')}</span>
+              </div>
+              <div className="table-bot-header-actions">
+                <button
+                  type="button"
+                  className="table-bot-icon-btn"
+                  onClick={handleBotUndo}
+                  disabled={!botUndoSnapshot || botLoading}
+                  title={t('bot.undo')}
+                  aria-label={t('bot.undo')}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 7v6h6"></path>
+                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`table-bot-icon-btn ${botSettingsOpen ? 'active' : ''}`}
+                  onClick={() => setBotSettingsOpen(prev => !prev)}
+                  title={t('bot.settings')}
+                  aria-label={t('bot.settings')}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path>
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="table-bot-icon-btn"
+                  onClick={() => setBotOpen(false)}
+                  aria-label="Minimize"
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+
+            {botSettingsOpen && (
+              <div className="table-bot-settings">
+                <label className="table-bot-setting-label">{t('bot.provider')}</label>
+                <select
+                  className="table-bot-setting-select"
+                  value={botProvider}
+                  onChange={(e) => {
+                    setBotProvider(e.target.value as ApiProviderId);
+                    setBotError('');
+                  }}
+                >
+                  {API_PROVIDER_LIST.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="table-bot-setting-label" style={{ marginTop: '0.35rem' }}>
+                  {t('bot.api_key')}
+                </label>
+                <input
+                  type="password"
+                  className="table-bot-setting-input"
+                  value={botApiKey}
+                  onChange={(e) => handleBotApiKeyChange(e.target.value)}
+                  placeholder={t('bot.api_key_placeholder')}
+                  autoComplete="off"
+                />
+
+                <label className="table-bot-setting-label" style={{ marginTop: '0.35rem' }}>
+                  {t('bot.model')}
+                </label>
+                <input
+                  type="text"
+                  className="table-bot-setting-input"
+                  value={currentBotModel}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBotModels((prev) => ({ ...prev, [botProvider]: val }));
+                  }}
+                  placeholder={currentProviderConfig.defaultModel}
+                  autoComplete="off"
+                />
+
+                <label className="table-bot-setting-label" style={{ marginTop: '0.35rem' }}>
+                  {t('bot.endpoint_url')}
+                </label>
+                <input
+                  type="url"
+                  className="table-bot-setting-input"
+                  value={currentBotEndpoint}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBotEndpoints((prev) => ({ ...prev, [botProvider]: val }));
+                    setBotError('');
+                  }}
+                  placeholder={
+                    botProvider === 'custom'
+                      ? t('bot.endpoint_placeholder_custom')
+                      : t('bot.endpoint_placeholder_proxy')
+                  }
+                  autoComplete="off"
+                />
+              </div>
+            )}
+
+            <div className="table-bot-input-row">
+              <textarea
+                rows={2}
+                className="table-bot-textarea"
+                value={botInput}
+                onChange={(e) => setBotInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleBotSubmit();
+                  }
+                }}
+                placeholder={t('bot.placeholder')}
+                disabled={botLoading}
+              />
+              <button
+                type="button"
+                className="table-bot-send-btn"
+                onClick={handleBotSubmit}
+                disabled={botLoading || !botInput.trim()}
+              >
+                {botLoading ? (
+                  <span className="table-bot-spinner" />
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="22" y1="2" x2="11" y2="13"></line>
+                    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            {botError && (
+              <div className="table-bot-error">{botError}</div>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="table-bot-fab"
+            onClick={() => setBotOpen(true)}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path>
+            </svg>
+            <span>{t('bot.toggle')}</span>
+          </button>
+        )}
+      </div>
 
       <footer className="footer">
         <div className="contact-item">
