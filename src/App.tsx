@@ -334,9 +334,10 @@ function App() {
   const [botFlash, setBotFlash] = useState<boolean>(false);
 
   // --- Manual Damage Table Editing State ---
+  const [hoveredColIdx, setHoveredColIdx] = useState<number | null>(null);
   const [hoveredDividerIdx, setHoveredDividerIdx] = useState<number | null>(null);
   const [rangeEditor, setRangeEditor] = useState<{
-    kind: 'boundary' | 'column';
+    kind: 'boundary' | 'column_menu' | 'column_edit';
     colIdx: number;
     boundaryVal: string;
     startVal: string;
@@ -352,6 +353,13 @@ function App() {
       window.clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+  };
+
+  const triggerColumnMenu = (colIdx: number) => {
+    longPressTriggeredRef.current = true;
+    if (navigator.vibrate) navigator.vibrate(20);
+    handleSelectRange(colIdx);
+    openRangeEditor('column_menu', colIdx);
   };
 
   useEffect(() => {
@@ -704,6 +712,48 @@ function App() {
     setSelectedRangeIndex(0);
   };
 
+  const computeSplitPoint = (fromStr?: string, toStr?: string): string | undefined => {
+    const startNum = parseFloat(fromStr || '');
+    const endNum = parseFloat(toStr || '');
+    if (fromStr === undefined || isNaN(startNum) || isNaN(endNum) || endNum <= startNum) {
+      return undefined;
+    }
+    const splitNum = endNum - startNum <= 40
+      ? (startNum + endNum) / 2
+      : Math.min(endNum - 1, startNum + 15);
+    return parseFloat(splitNum.toFixed(1)).toString();
+  };
+
+  const insertRangeBefore = (colIdx: number) => {
+    if (colIdx < 0 || colIdx >= extractedRanges.length) return;
+    const prev = extractedRanges;
+    const cur = prev[colIdx];
+    const splitStr = computeSplitPoint(cur.from, cur.to);
+
+    const inserted: ExtractedRange = {
+      rangeIndex: colIdx + 1,
+      ...(cur.from !== undefined ? { from: cur.from } : {}),
+      ...(splitStr !== undefined ? { to: splitStr } : {}),
+      damages: { ...cur.damages },
+    };
+
+    const updatedCur: ExtractedRange = {
+      ...cur,
+      ...((splitStr ?? cur.from) !== undefined ? { from: splitStr ?? cur.from } : {}),
+    };
+
+    const nextRanges = [
+      ...prev.slice(0, colIdx),
+      inserted,
+      updatedCur,
+      ...prev.slice(colIdx + 1),
+    ].map((r, i) => ({ ...r, rangeIndex: i + 1 }));
+
+    setExtractedRanges(nextRanges);
+    setSelectedRangeIndex(colIdx);
+    setDamages({ ...nextRanges[colIdx].damages });
+  };
+
   const insertRangeAfter = (colIdx: number) => {
     if (colIdx < 0 || colIdx >= extractedRanges.length) return;
     const prev = extractedRanges;
@@ -713,29 +763,18 @@ function App() {
     if (colIdx < prev.length - 1) {
       const nextCol = prev[colIdx + 1];
       const bStr = cur.to ?? nextCol.from;
-      const bNum = parseFloat(bStr || '');
-      const eNum = parseFloat(nextCol.to || '');
-      let insertedFrom = bStr;
-      let insertedTo: string | undefined;
-      let updatedNextFrom = nextCol.from;
-
-      if (bStr !== undefined && !isNaN(bNum) && !isNaN(eNum) && eNum > bNum) {
-        const splitNum = eNum - bNum <= 40 ? (bNum + eNum) / 2 : bNum + 15;
-        const splitStr = parseFloat(splitNum.toFixed(1)).toString();
-        insertedTo = splitStr;
-        updatedNextFrom = splitStr;
-      }
+      const splitStr = computeSplitPoint(bStr, nextCol.to);
 
       const inserted: ExtractedRange = {
         rangeIndex: colIdx + 2,
-        ...(insertedFrom !== undefined ? { from: insertedFrom } : {}),
-        ...(insertedTo !== undefined ? { to: insertedTo } : {}),
+        ...(bStr !== undefined ? { from: bStr } : {}),
+        ...(splitStr !== undefined ? { to: splitStr } : {}),
         damages: { ...cur.damages },
       };
 
       const updatedNext: ExtractedRange = {
         ...nextCol,
-        ...(updatedNextFrom !== undefined ? { from: updatedNextFrom } : {}),
+        ...((splitStr ?? nextCol.from) !== undefined ? { from: splitStr ?? nextCol.from } : {}),
       };
 
       nextRanges = [
@@ -745,28 +784,17 @@ function App() {
         ...prev.slice(colIdx + 2),
       ].map((r, i) => ({ ...r, rangeIndex: i + 1 }));
     } else {
-      const aNum = parseFloat(cur.from || '');
-      const eNum = parseFloat(cur.to || '');
-      let updatedCurTo = cur.to;
-      let insertedFrom: string | undefined;
-      let insertedTo = cur.to;
-
-      if (!isNaN(aNum) && !isNaN(eNum) && eNum > aNum) {
-        const splitNum = eNum - aNum <= 40 ? (aNum + eNum) / 2 : Math.min(eNum - 1, aNum + 15);
-        const splitStr = parseFloat(splitNum.toFixed(1)).toString();
-        updatedCurTo = splitStr;
-        insertedFrom = splitStr;
-      }
+      const splitStr = computeSplitPoint(cur.from, cur.to);
 
       const updatedCur: ExtractedRange = {
         ...cur,
-        ...(updatedCurTo !== undefined ? { to: updatedCurTo } : {}),
+        ...((splitStr ?? cur.to) !== undefined ? { to: splitStr ?? cur.to } : {}),
       };
 
       const inserted: ExtractedRange = {
         rangeIndex: colIdx + 2,
-        ...(insertedFrom !== undefined ? { from: insertedFrom } : {}),
-        ...(insertedTo !== undefined ? { to: insertedTo } : {}),
+        ...(splitStr !== undefined ? { from: splitStr } : {}),
+        ...(cur.to !== undefined ? { to: cur.to } : {}),
         damages: { ...cur.damages },
       };
 
@@ -789,22 +817,73 @@ function App() {
       .filter((_, i) => i !== colIdx)
       .map((r) => ({ ...r, damages: { ...r.damages } }));
 
-    if (colIdx > 0 && colIdx < prev.length - 1) {
-      const mergedVal = prev[colIdx - 1].to;
-      if (mergedVal !== undefined) {
-        nextRanges[colIdx].from = mergedVal;
+    if (colIdx > 0) {
+      // Fill deleted column's range using the column before it
+      const fillTo = prev[colIdx].to ?? prev[colIdx + 1]?.from;
+      if (fillTo !== undefined) {
+        nextRanges[colIdx - 1].to = fillTo;
+      }
+    } else if (nextRanges[0]) {
+      // Deleted column is first: next column fills backward to its start
+      const fillFrom = prev[0].from;
+      if (fillFrom !== undefined) {
+        nextRanges[0].from = fillFrom;
       }
     }
 
     const reindexed = nextRanges.map((r, i) => ({ ...r, rangeIndex: i + 1 }));
-    const nextIdx = Math.min(colIdx, reindexed.length - 1);
+    const nextIdx = colIdx > 0 ? Math.min(colIdx - 1, reindexed.length - 1) : 0;
     setExtractedRanges(reindexed);
     setSelectedRangeIndex(nextIdx);
     setDamages({ ...reindexed[nextIdx].damages });
+    setHoveredColIdx((curr) =>
+      curr !== null && (colIdx === prev.length - 1 || curr >= reindexed.length) ? null : curr
+    );
   };
 
-  const openRangeEditor = (kind: 'boundary' | 'column', colIdx: number) => {
+  const deleteRangeRef = useRef<(colIdx: number) => void>(() => {});
+  deleteRangeRef.current = handleDeleteRange;
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && rangeEditor !== null) {
+        setRangeEditor(null);
+        return;
+      }
+      if (e.key !== 'Delete') return;
+      if (extractedRanges.length <= 1) return;
+      if (modalState !== 'none' || rangeEditor !== null || dialogConfig.isOpen) return;
+
+      const isBlockedTarget = (el: EventTarget | null) => {
+        if (!(el instanceof HTMLElement)) return false;
+        const tag = el.tagName;
+        return (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          el.isContentEditable ||
+          Boolean(el.closest('.table-bot-panel, .modal-overlay'))
+        );
+      };
+      if (isBlockedTarget(document.activeElement) || isBlockedTarget(e.target)) return;
+
+      const targetCol = hoveredColIdx !== null ? hoveredColIdx : selectedRangeIndex;
+      if (targetCol < 0 || targetCol >= extractedRanges.length) return;
+
+      e.preventDefault();
+      deleteRangeRef.current(targetCol);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [extractedRanges.length, hoveredColIdx, selectedRangeIndex, modalState, rangeEditor, dialogConfig.isOpen]);
+
+  const openRangeEditor = (
+    kind: 'boundary' | 'column_menu' | 'column_edit',
+    colIdx: number
+  ) => {
     if (colIdx < 0 || colIdx >= extractedRanges.length) return;
+    setHoveredColIdx(null);
     const cur = extractedRanges[colIdx];
     const hasNext = colIdx < extractedRanges.length - 1;
     const nextCol = hasNext ? extractedRanges[colIdx + 1] : undefined;
@@ -812,14 +891,18 @@ function App() {
       kind,
       colIdx,
       boundaryVal: hasNext ? (cur.to ?? nextCol?.from ?? '') : '',
-      startVal: cur.from ?? '',
-      endVal: hasNext ? (nextCol?.to ?? '') : (cur.to ?? ''),
+      startVal: kind === 'boundary'
+        ? (cur.from ?? '')
+        : (cur.from ?? (colIdx > 0 ? extractedRanges[colIdx - 1].to ?? '' : '')),
+      endVal: kind === 'boundary'
+        ? (hasNext ? (nextCol?.to ?? '') : (cur.to ?? ''))
+        : (cur.to ?? nextCol?.from ?? ''),
     });
   };
 
   const handleSaveRangeEditor = () => {
     if (!rangeEditor) return;
-    const { colIdx, boundaryVal, startVal, endVal } = rangeEditor;
+    const { kind, colIdx, boundaryVal, startVal, endVal } = rangeEditor;
     const hasNext = colIdx < extractedRanges.length - 1;
     const cleanNum = (s: string) => {
       const tStr = s.trim();
@@ -832,7 +915,16 @@ function App() {
     const sClean = cleanNum(startVal);
     const eClean = cleanNum(endVal);
 
-    if (hasNext) {
+    if (kind === 'column_edit' && nextRanges[colIdx]) {
+      nextRanges[colIdx].from = sClean;
+      if (colIdx > 0) {
+        nextRanges[colIdx - 1].to = sClean;
+      }
+      nextRanges[colIdx].to = eClean;
+      if (hasNext) {
+        nextRanges[colIdx + 1].from = eClean;
+      }
+    } else if (hasNext) {
       nextRanges[colIdx].to = bClean;
       nextRanges[colIdx + 1].from = bClean;
       if (colIdx === 0) {
@@ -1593,17 +1685,43 @@ function App() {
               </div>
 
               <div className="damage-range-table-wrapper">
-                <table className="damage-range-table">
+                <table
+                  className="damage-range-table"
+                  onMouseLeave={() => {
+                    setHoveredColIdx(null);
+                    setHoveredDividerIdx(null);
+                  }}
+                >
                   <thead>
                     <tr>
-                      <th>{t('table.body_part')}</th>
+                      <th
+                        onMouseEnter={() => {
+                          setHoveredColIdx(null);
+                          setHoveredDividerIdx(null);
+                        }}
+                      >
+                        {t('table.body_part')}
+                      </th>
                       {extractedRanges.map((r, idx) => {
                         const isActive = idx === selectedRangeIndex;
+                        const isHoveredCol = hoveredColIdx === idx;
                         const hasNext = idx < extractedRanges.length - 1;
                         return (
                           <React.Fragment key={r.rangeIndex}>
                             <th
-                              className={`range-col-header ${isActive ? 'active' : ''}`}
+                              className={`range-col-header ${isActive ? 'active' : ''} ${isHoveredCol ? 'hovered' : ''}`}
+                              tabIndex={0}
+                              title={t('table.col_tooltip')}
+                              onMouseEnter={() => {
+                                setHoveredColIdx(idx);
+                                setHoveredDividerIdx(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  handleSelectRange(idx);
+                                }
+                              }}
                               onPointerDown={(e) => {
                                 lastHeaderPointerTypeRef.current = e.pointerType;
                                 longPressTriggeredRef.current = false;
@@ -1611,10 +1729,8 @@ function App() {
                                 longPressOriginRef.current = { x: e.clientX, y: e.clientY };
                                 clearLongPressTimer();
                                 longPressTimerRef.current = window.setTimeout(() => {
-                                  longPressTriggeredRef.current = true;
-                                  if (navigator.vibrate) navigator.vibrate(20);
-                                  openRangeEditor('column', idx);
-                                }, 450);
+                                  triggerColumnMenu(idx);
+                                }, 420);
                               }}
                               onPointerMove={(e) => {
                                 if (!longPressOriginRef.current || longPressTimerRef.current === null) return;
@@ -1622,7 +1738,7 @@ function App() {
                                   Math.hypot(
                                     e.clientX - longPressOriginRef.current.x,
                                     e.clientY - longPressOriginRef.current.y
-                                  ) > 8
+                                  ) > 12
                                 ) {
                                   clearLongPressTimer();
                                 }
@@ -1631,12 +1747,20 @@ function App() {
                               onPointerCancel={clearLongPressTimer}
                               onPointerLeave={clearLongPressTimer}
                               onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                clearLongPressTimer();
                                 if (
                                   lastHeaderPointerTypeRef.current === 'touch' ||
                                   lastHeaderPointerTypeRef.current === 'pen'
                                 ) {
-                                  e.preventDefault();
+                                  if (!longPressTriggeredRef.current) {
+                                    triggerColumnMenu(idx);
+                                  }
+                                  return;
                                 }
+                                handleSelectRange(idx);
+                                openRangeEditor('column_menu', idx);
                               }}
                               onClick={() => {
                                 if (longPressTriggeredRef.current) {
@@ -1655,7 +1779,10 @@ function App() {
                               <th
                                 className={`range-divider-th ${hoveredDividerIdx === idx ? 'hovered' : ''}`}
                                 title={t('table.divider_tooltip')}
-                                onMouseEnter={() => setHoveredDividerIdx(idx)}
+                                onMouseEnter={() => {
+                                  setHoveredDividerIdx(idx);
+                                  setHoveredColIdx(null);
+                                }}
                                 onMouseLeave={() => setHoveredDividerIdx(null)}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1680,7 +1807,13 @@ function App() {
                       const partColor = partConfigs[partId]?.color || '#ffffff';
                       return (
                         <tr key={partId}>
-                          <td className="part-name-cell">
+                          <td
+                            className="part-name-cell"
+                            onMouseEnter={() => {
+                              setHoveredColIdx(null);
+                              setHoveredDividerIdx(null);
+                            }}
+                          >
                             <span className="part-row-badge">{rowIdx + 1}</span>
                             <span style={{ color: partColor, fontWeight: 700 }}>
                               {t(`part.${partId}`)}
@@ -1688,11 +1821,16 @@ function App() {
                           </td>
                           {extractedRanges.map((r, idx) => {
                             const isActive = idx === selectedRangeIndex;
+                            const isHoveredCol = hoveredColIdx === idx;
                             const hasNext = idx < extractedRanges.length - 1;
                             return (
                               <React.Fragment key={r.rangeIndex}>
                                 <td
-                                  className={`range-val-cell ${isActive ? 'active' : ''}`}
+                                  className={`range-val-cell ${isActive ? 'active' : ''} ${isHoveredCol ? 'hovered' : ''}`}
+                                  onMouseEnter={() => {
+                                    setHoveredColIdx(idx);
+                                    setHoveredDividerIdx(null);
+                                  }}
                                   onClick={() => handleSelectRange(idx)}
                                 >
                                   <input
@@ -1702,6 +1840,9 @@ function App() {
                                     style={{ color: partColor }}
                                     value={r.damages[partId]}
                                     onFocus={() => handleSelectRange(idx)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Escape') e.currentTarget.blur();
+                                    }}
                                     onChange={(e) => handleRangeCellChange(idx, partId, e.target.value)}
                                     placeholder="--"
                                     aria-label={`${t('range.simple', r.rangeIndex)} ${t(`part.${partId}`)}`}
@@ -1711,7 +1852,10 @@ function App() {
                                   <td
                                     className={`range-divider-td ${hoveredDividerIdx === idx ? 'hovered' : ''}`}
                                     title={t('table.divider_tooltip')}
-                                    onMouseEnter={() => setHoveredDividerIdx(idx)}
+                                    onMouseEnter={() => {
+                                      setHoveredDividerIdx(idx);
+                                      setHoveredColIdx(null);
+                                    }}
                                     onMouseLeave={() => setHoveredDividerIdx(null)}
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -2396,10 +2540,61 @@ function App() {
 
       {rangeEditor && (() => {
         const { kind, colIdx, boundaryVal, startVal, endVal } = rangeEditor;
+        const curCol = extractedRanges[colIdx];
+        if (!curCol) return null;
+        const hasPrev = colIdx > 0;
         const hasNext = colIdx < extractedRanges.length - 1;
-        const curLabel = t('range.simple', colIdx + 1);
-        const nextLabel = hasNext ? t('range.simple', colIdx + 2) : '';
+        const curLabel = t('range.simple', curCol.rangeIndex);
+        const nextLabel = hasNext ? t('range.simple', extractedRanges[colIdx + 1].rangeIndex) : '';
         const isValidNum = (v: string) => v === '' || /^\d*\.?\d*$/.test(v);
+
+        const absorberCol = hasPrev
+          ? extractedRanges[colIdx - 1]
+          : hasNext
+            ? extractedRanges[colIdx + 1]
+            : null;
+        const absorberLabel = absorberCol ? t('range.simple', absorberCol.rangeIndex) : '';
+        const mergedFrom = hasPrev ? absorberCol?.from : curCol.from;
+        const mergedTo = hasPrev ? (curCol.to ?? extractedRanges[colIdx + 1]?.from) : absorberCol?.to;
+        const deleteDesc = absorberCol
+          ? mergedFrom !== undefined && mergedTo !== undefined
+            ? t('table.delete_fill_hint_dist', absorberLabel, mergedFrom, mergedTo)
+            : t('table.delete_fill_hint', absorberLabel)
+          : '';
+        const curSpanLabel =
+          curCol.from !== undefined && curCol.to !== undefined
+            ? `${curCol.from} - ${curCol.to}m`
+            : '';
+
+        const renderRangeField = (
+          label: string,
+          value: string,
+          field: 'boundaryVal' | 'startVal' | 'endVal',
+          placeholder: string,
+          shouldAutoFocus = false
+        ) => (
+          <div className="input-group" style={{ marginBottom: 0 }}>
+            <label>{label}</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoFocus={shouldAutoFocus}
+              value={value}
+              onChange={(e) => {
+                if (isValidNum(e.target.value)) {
+                  setRangeEditor((prev) => (prev ? { ...prev, [field]: e.target.value } : null));
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSaveRangeEditor();
+                }
+              }}
+              placeholder={placeholder}
+            />
+          </div>
+        );
 
         return (
           <div
@@ -2410,140 +2605,160 @@ function App() {
           >
             <div className="modal-content" style={{ maxWidth: '420px', padding: '1.5rem' }}>
               <div className="modal-header" style={{ marginBottom: '1rem' }}>
-                <h2 style={{ fontSize: '1.45rem' }}>
-                  {kind === 'boundary'
-                    ? t('modal.edit_boundary')
-                    : t('modal.edit_column', curLabel)}
-                </h2>
+                <div>
+                  <h2 style={{ fontSize: '1.4rem', margin: 0 }}>
+                    {kind === 'boundary'
+                      ? t('modal.edit_boundary')
+                      : kind === 'column_menu'
+                        ? t('modal.edit_column', curLabel)
+                        : t('modal.edit_column_range', curLabel)}
+                  </h2>
+                  {kind === 'column_menu' && curSpanLabel && (
+                    <p className="range-editor-subtitle">{curSpanLabel}</p>
+                  )}
+                </div>
                 <button className="close-btn" onClick={() => setRangeEditor(null)}>
                   &times;
                 </button>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-                {hasNext && (
-                  <div className="input-group" style={{ marginBottom: 0 }}>
-                    <label>{t('table.boundary_between', curLabel, nextLabel)}</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      autoFocus
-                      value={boundaryVal}
-                      onChange={(e) => {
-                        if (isValidNum(e.target.value)) {
-                          setRangeEditor((prev) => prev ? { ...prev, boundaryVal: e.target.value } : null);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleSaveRangeEditor();
-                        }
-                      }}
-                      placeholder="e.g. 18.8"
-                    />
-                  </div>
-                )}
+              {kind === 'column_menu' ? (
+                <div className="range-action-menu">
+                  <button
+                    type="button"
+                    className="range-action-item primary"
+                    onClick={() => openRangeEditor('column_edit', colIdx)}
+                  >
+                    <span className="range-action-item-title">{t('btn.edit_range_dist')}</span>
+                    {curSpanLabel && (
+                      <span className="range-action-item-desc">{curSpanLabel}</span>
+                    )}
+                  </button>
 
-                {(colIdx === 0 || !hasNext) && (
-                  <div className="input-group" style={{ marginBottom: 0 }}>
-                    <label>{t('table.range_from', curLabel)}</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={startVal}
-                      onChange={(e) => {
-                        if (isValidNum(e.target.value)) {
-                          setRangeEditor((prev) => prev ? { ...prev, startVal: e.target.value } : null);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleSaveRangeEditor();
-                        }
-                      }}
-                      placeholder="0"
-                    />
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    className="range-action-item"
+                    onClick={() => {
+                      insertRangeBefore(colIdx);
+                      setRangeEditor(null);
+                    }}
+                  >
+                    <span className="range-action-item-title">{t('btn.add_range_before', curLabel)}</span>
+                  </button>
 
-                {(!hasNext || colIdx + 1 === extractedRanges.length - 1) && (
-                  <div className="input-group" style={{ marginBottom: 0 }}>
-                    <label>{t('table.range_to', hasNext ? nextLabel : curLabel)}</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      autoFocus={!hasNext}
-                      value={endVal}
-                      onChange={(e) => {
-                        if (isValidNum(e.target.value)) {
-                          setRangeEditor((prev) => prev ? { ...prev, endVal: e.target.value } : null);
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleSaveRangeEditor();
-                        }
-                      }}
-                      placeholder="300"
-                    />
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    className="range-action-item"
+                    onClick={() => {
+                      insertRangeAfter(colIdx);
+                      setRangeEditor(null);
+                    }}
+                  >
+                    <span className="range-action-item-title">{t('btn.add_range_after', curLabel)}</span>
+                  </button>
 
-                {kind === 'column' && (
-                  <div className="range-editor-actions-col">
+                  {extractedRanges.length > 1 && (
                     <button
                       type="button"
-                      className="btn"
-                      style={{ borderColor: 'var(--accent-color)', color: 'var(--accent-color)', fontWeight: 700 }}
+                      className="range-action-item danger"
                       onClick={() => {
-                        insertRangeAfter(colIdx);
+                        handleDeleteRange(colIdx);
                         setRangeEditor(null);
                       }}
                     >
-                      {t('btn.add_range_after', curLabel)}
+                      <span className="range-action-item-title">{t('btn.delete_range', curLabel)}</span>
+                      {deleteDesc && (
+                        <span className="range-action-item-desc">{deleteDesc}</span>
+                      )}
                     </button>
-                    {extractedRanges.length > 1 && (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ backgroundColor: '#d32f2f', borderColor: '#d32f2f', color: 'white' }}
-                        onClick={() => {
-                          handleDeleteRange(colIdx);
-                          setRangeEditor(null);
-                        }}
-                      >
-                        {t('btn.delete_range', curLabel)}
-                      </button>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.4rem' }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => setRangeEditor(null)}
-                  >
-                    {t('btn.cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{
-                      backgroundColor: 'var(--accent-color)',
-                      borderColor: 'var(--accent-color)',
-                      color: 'var(--accent-text-color)',
-                      fontWeight: 700,
-                    }}
-                    onClick={handleSaveRangeEditor}
-                  >
-                    {t('btn.save_changes')}
-                  </button>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setRangeEditor(null)}
+                    >
+                      {t('btn.close')}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                  {kind === 'boundary' ? (
+                    <>
+                      {hasNext &&
+                        renderRangeField(
+                          t('table.boundary_between', curLabel, nextLabel),
+                          boundaryVal,
+                          'boundaryVal',
+                          'e.g. 18.8',
+                          true
+                        )}
+                      {(colIdx === 0 || !hasNext) &&
+                        renderRangeField(
+                          t('table.range_from', curLabel),
+                          startVal,
+                          'startVal',
+                          '0',
+                          false
+                        )}
+                      {(!hasNext || colIdx + 1 === extractedRanges.length - 1) &&
+                        renderRangeField(
+                          t('table.range_to', hasNext ? nextLabel : curLabel),
+                          endVal,
+                          'endVal',
+                          '300',
+                          !hasNext
+                        )}
+                    </>
+                  ) : (
+                    <>
+                      {renderRangeField(
+                        t('table.range_from', curLabel),
+                        startVal,
+                        'startVal',
+                        '0',
+                        true
+                      )}
+                      {renderRangeField(
+                        t('table.range_to', curLabel),
+                        endVal,
+                        'endVal',
+                        '300',
+                        false
+                      )}
+                    </>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.4rem' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        kind === 'column_edit'
+                          ? openRangeEditor('column_menu', colIdx)
+                          : setRangeEditor(null)
+                      }
+                    >
+                      {kind === 'column_edit' ? t('btn.back') : t('btn.cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{
+                        backgroundColor: 'var(--accent-color)',
+                        borderColor: 'var(--accent-color)',
+                        color: 'var(--accent-text-color)',
+                        fontWeight: 700,
+                      }}
+                      onClick={handleSaveRangeEditor}
+                    >
+                      {t('btn.save_changes')}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         );
