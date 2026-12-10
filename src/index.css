@@ -928,15 +928,8 @@ input[type="number"] {
   color: var(--accent-color);
 }
 
-.assumed-hits-controls {
-  display: flex;
-  align-items: stretch;
-  gap: 0.65rem;
-  flex-wrap: wrap;
-}
-
 .assumed-part-select-wrap {
-  flex: 1 1 200px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -957,25 +950,65 @@ input[type="number"] {
   border-color: var(--accent-color);
 }
 
+.assumed-hits-card .custom-select:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.assumed-hits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.assumed-hit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  background-color: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  flex-wrap: wrap;
+}
+
+.assumed-hit-label {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-color);
+  min-width: 120px;
+  flex: 1 1 auto;
+  word-break: break-word;
+}
+
+.assumed-hit-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
 .assumed-hits-counter {
-  width: 146px;
+  width: 128px;
   flex-shrink: 0;
 }
 
 .assumed-hits-counter .counter-btn {
-  width: 40px;
+  width: 34px;
 }
 
 .assumed-hits-card .counter-input {
   flex: 1;
   min-width: 0;
-  background-color: var(--input-bg);
+  background-color: var(--card-bg);
   border: 1px solid var(--border-color);
   color: var(--text-color);
-  padding: 0.45rem 0.3rem;
+  padding: 0.35rem 0.2rem;
   border-radius: 4px;
   font-family: inherit;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 700;
   text-align: center;
   outline: none;
@@ -984,6 +1017,30 @@ input[type="number"] {
 .assumed-hits-card .counter-input.has-missed {
   border-color: var(--accent-color);
   color: var(--accent-color);
+}
+
+.assumed-hit-remove-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-color);
+  opacity: 0.7;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.assumed-hit-remove-btn:hover {
+  opacity: 1;
+  border-color: #ef5350;
+  color: #ff6b6b;
 }
 
 .assumed-comb-tag {

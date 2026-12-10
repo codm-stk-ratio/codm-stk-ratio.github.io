@@ -221,8 +221,8 @@ function App() {
   }, [health, mode, fireMode, fireInterval, burstDelay, burstCount, missedShots, damages, extractedRanges, selectedRangeIndex]);
 
   const [activePart, setActivePart] = useState<PartId | null>(null);
-  const [assumedPartKey, setAssumedPartKey] = useState<string>('');
-  const [assumedHits, setAssumedHits] = useState<number>(0);
+  const [assumedCounts, setAssumedCounts] = useState<Partial<Record<PartId, number>>>({});
+  const [assumedCountDraft, setAssumedCountDraft] = useState<{ key: string; value: string } | null>(null);
 
   // --- Theme State ---
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -654,8 +654,8 @@ function App() {
     setBurstCount('');
     setExtractedRanges([]);
     setSelectedRangeIndex(0);
-    setAssumedPartKey('');
-    setAssumedHits(0);
+    setAssumedCounts({});
+    setAssumedCountDraft(null);
   };
 
   const handleProcessImageFile = async (file: File | Blob) => {
@@ -1043,13 +1043,39 @@ function App() {
       });
   }, [damages]);
 
-  const activeAssumedOption = useMemo(() => {
-    if (!assumedPartKey || assumedPartOptions.length === 0) return null;
-    const exact = assumedPartOptions.find(opt => opt.key === assumedPartKey);
-    if (exact) return exact;
-    const primaryId = assumedPartKey.split(',')[0] as PartId;
-    return assumedPartOptions.find(opt => opt.partIds.includes(primaryId)) || null;
-  }, [assumedPartKey, assumedPartOptions]);
+  const { activeAssumedEntries, unselectedAssumedOptions, totalAssumedCount } = useMemo(() => {
+    const active: ((typeof assumedPartOptions)[number] & { count: number })[] = [];
+    const unselected: (typeof assumedPartOptions)[number][] = [];
+    let total = 0;
+
+    for (const opt of assumedPartOptions) {
+      const count = opt.partIds.reduce((sum, pid) => sum + (assumedCounts[pid] || 0), 0);
+      if (count > 0) {
+        active.push({ ...opt, count });
+        total += count;
+      } else {
+        unselected.push(opt);
+      }
+    }
+
+    return {
+      activeAssumedEntries: active,
+      unselectedAssumedOptions: unselected,
+      totalAssumedCount: total,
+    };
+  }, [assumedPartOptions, assumedCounts]);
+
+  const setAssumedOptionCount = (partIds: PartId[], nextCount: number) => {
+    const clamped = Math.max(0, Math.min(20, nextCount));
+    setAssumedCounts((prev) => {
+      const next = { ...prev };
+      for (const pid of partIds) delete next[pid];
+      if (clamped > 0 && partIds.length > 0) {
+        next[partIds[0]] = clamped;
+      }
+      return next;
+    });
+  };
 
   const { probResults, combinations, maxSTK, isReady } = useMemo(() => {
     // Check if any damage field is empty or 0
@@ -1065,29 +1091,24 @@ function App() {
       probability: FIXED_PROBABILITIES[mode][p.id]
     }));
     
-    const assumedInput: AssumedHitInput | null =
-      activeAssumedOption && assumedHits > 0
-        ? {
-            names: activeAssumedOption.labels,
-            damage: activeAssumedOption.damage,
-            count: assumedHits,
-          }
-        : null;
-    const assumedProbList = assumedInput
-      ? [{ names: assumedInput.names, count: assumedInput.count }]
-      : [];
+    const assumedInputs: AssumedHitInput[] = activeAssumedEntries.map((entry) => ({
+      names: entry.labels,
+      damage: entry.damage,
+      count: entry.count,
+    }));
+    const assumedProbList = assumedInputs.map(({ names, count }) => ({ names, count }));
 
     const probs = calculateKillProbabilities(health, inputParts, 20, assumedProbList);
     const combs = calculateCombinations(
       health,
       inputParts,
-      Math.max(20, assumedHits + 20),
-      assumedInput
+      Math.max(20, totalAssumedCount + 20),
+      assumedInputs
     );
-    const max = calculateMaxSTK(health, inputParts, assumedInput);
+    const max = calculateMaxSTK(health, inputParts, assumedInputs);
 
     return { probResults: probs, combinations: combs, maxSTK: max, isReady: true };
-  }, [health, damages, mode, activeAssumedOption, assumedHits]);
+  }, [health, damages, mode, activeAssumedEntries, totalAssumedCount]);
 
   const fiNum = parseFloat(fireInterval);
   const bdNum = parseFloat(burstDelay);
@@ -1144,10 +1165,10 @@ function App() {
           probability: FIXED_PROBABILITIES[mode][p.id],
         }));
 
-        const assumedProbList =
-          activeAssumedOption && assumedHits > 0
-            ? [{ names: activeAssumedOption.labels, count: assumedHits }]
-            : [];
+        const assumedProbList = activeAssumedEntries.map((entry) => ({
+          names: entry.labels,
+          count: entry.count,
+        }));
         const probs = calculateKillProbabilities(health, inputParts, 20, assumedProbList).filter(p => p.probability > 0.01);
         const levels = probs.map(p => {
           const totalShots = p.shots + missedShots;
@@ -1181,7 +1202,7 @@ function App() {
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null && item.levels.length > 0);
-  }, [extractedRanges, isReady, damages, mode, health, missedShots, hasValidTiming, fireMode, fiNum, bdNum, bcNum, activeAssumedOption, assumedHits]);
+  }, [extractedRanges, isReady, damages, mode, health, missedShots, hasValidTiming, fireMode, fiNum, bdNum, bcNum, activeAssumedEntries]);
 
   const renderChartCanvas = (): HTMLCanvasElement | null => {
     if (rangeChartData.length === 0) return null;
@@ -2107,102 +2128,148 @@ function App() {
                   </div>
                 )}
 
-                <div className={`assumed-hits-card ${assumedHits > 0 && activeAssumedOption ? 'active' : ''}`}>
+                <div className={`assumed-hits-card ${activeAssumedEntries.length > 0 ? 'active' : ''}`}>
                   <div className="assumed-hits-header">
                     <label htmlFor="assumed-part-select">{t('app.assumed_hits')}</label>
-                    {assumedHits > 0 && activeAssumedOption && (
+                    {activeAssumedEntries.length > 0 && (
                       <button
                         type="button"
                         className="assumed-hits-reset-btn"
                         onClick={() => {
-                          setAssumedPartKey('');
-                          setAssumedHits(0);
+                          setAssumedCounts({});
+                          setAssumedCountDraft(null);
                         }}
                       >
                         {t('btn.reset')}
                       </button>
                     )}
                   </div>
-                  <div className="assumed-hits-controls">
-                    <div className="custom-select-wrapper assumed-part-select-wrap">
-                      <select
-                        id="assumed-part-select"
-                        className="custom-select"
-                        value={activeAssumedOption ? activeAssumedOption.key : ''}
-                        onChange={(e) => {
-                          const key = e.target.value;
-                          setAssumedPartKey(key);
-                          if (!key) {
-                            setAssumedHits(0);
-                          } else if (assumedHits === 0) {
-                            setAssumedHits(1);
-                          }
-                        }}
-                      >
-                        <option value="">{t('app.assumed_none')}</option>
-                        {assumedPartOptions.map((opt) => (
-                          <option key={opt.key} value={opt.key}>
-                            {translatePartNames(opt.formattedCode)} ({opt.damage})
-                          </option>
-                        ))}
-                      </select>
-                      <svg className="select-arrow-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="6 9 12 15 18 9"></polyline>
-                      </svg>
-                    </div>
-                    <div className="counter-control assumed-hits-counter">
-                      <button
-                        type="button"
-                        className="counter-btn"
-                        onClick={() => setAssumedHits((prev) => Math.max(0, prev - 1))}
-                        disabled={assumedHits <= 0}
-                        aria-label={t('app.decrease_assumed')}
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-                          <line x1="5" y1="12" x2="19" y2="12"></line>
-                        </svg>
-                      </button>
-                      <input
-                        type="number"
-                        min="0"
-                        max="20"
-                        className={`counter-input ${assumedHits > 0 && activeAssumedOption ? 'has-missed' : ''}`}
-                        value={assumedHits}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            setAssumedHits(0);
-                            return;
-                          }
-                          if (/^\d+$/.test(val)) {
-                            const nextCount = Math.min(20, parseInt(val, 10));
-                            if (nextCount > 0 && !activeAssumedOption && assumedPartOptions.length > 0) {
-                              setAssumedPartKey(assumedPartOptions[0].key);
-                            }
-                            setAssumedHits(nextCount);
-                          }
-                        }}
-                        aria-label={t('app.assumed_hits')}
-                      />
-                      <button
-                        type="button"
-                        className="counter-btn"
-                        onClick={() => {
-                          if (!activeAssumedOption && assumedPartOptions.length > 0) {
-                            setAssumedPartKey(assumedPartOptions[0].key);
-                          }
-                          setAssumedHits((prev) => Math.min(20, prev + 1));
-                        }}
-                        disabled={assumedPartOptions.length === 0 || assumedHits >= 20}
-                        aria-label={t('app.increase_assumed')}
-                      >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-                          <line x1="12" y1="5" x2="12" y2="19"></line>
-                          <line x1="5" y1="12" x2="19" y2="12"></line>
-                        </svg>
-                      </button>
-                    </div>
+
+                  <div className="custom-select-wrapper assumed-part-select-wrap">
+                    <select
+                      id="assumed-part-select"
+                      className="custom-select"
+                      value=""
+                      disabled={unselectedAssumedOptions.length === 0}
+                      onChange={(e) => {
+                        const opt = unselectedAssumedOptions.find((o) => o.key === e.target.value);
+                        if (opt) {
+                          setAssumedOptionCount(opt.partIds, 1);
+                          setAssumedCountDraft(null);
+                        }
+                      }}
+                    >
+                      <option value="">
+                        {unselectedAssumedOptions.length > 0
+                          ? t('app.assumed_add')
+                          : t('app.assumed_all_added')}
+                      </option>
+                      {unselectedAssumedOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {translatePartNames(opt.formattedCode)} ({opt.damage})
+                        </option>
+                      ))}
+                    </select>
+                    <svg className="select-arrow-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
                   </div>
+
+                  {activeAssumedEntries.length > 0 && (
+                    <div className="assumed-hits-list">
+                      {activeAssumedEntries.map((entry) => {
+                        const draftVal =
+                          assumedCountDraft && assumedCountDraft.key === entry.key
+                            ? assumedCountDraft.value
+                            : String(entry.count);
+                        return (
+                          <div key={entry.key} className="assumed-hit-row">
+                            <span className="assumed-hit-label">
+                              {translatePartNames(entry.formattedCode)} ({entry.damage})
+                            </span>
+                            <div className="assumed-hit-row-actions">
+                              <div className="counter-control assumed-hits-counter">
+                                <button
+                                  type="button"
+                                  className="counter-btn"
+                                  onClick={() => {
+                                    setAssumedCountDraft(null);
+                                    setAssumedOptionCount(entry.partIds, entry.count - 1);
+                                  }}
+                                  aria-label={t('app.decrease_assumed')}
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                  </svg>
+                                </button>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="20"
+                                  className="counter-input has-missed"
+                                  value={draftVal}
+                                  onFocus={() => setAssumedCountDraft({ key: entry.key, value: String(entry.count) })}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '') {
+                                      setAssumedCountDraft({ key: entry.key, value: '' });
+                                      return;
+                                    }
+                                    if (/^\d+$/.test(val)) {
+                                      const nextCount = Math.min(20, parseInt(val, 10));
+                                      setAssumedCountDraft({ key: entry.key, value: String(nextCount) });
+                                      if (nextCount > 0) {
+                                        setAssumedOptionCount(entry.partIds, nextCount);
+                                      }
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    if (assumedCountDraft && assumedCountDraft.key === entry.key) {
+                                      const parsed = parseInt(assumedCountDraft.value, 10);
+                                      if (assumedCountDraft.value === '0') {
+                                        setAssumedOptionCount(entry.partIds, 0);
+                                      } else if (!isNaN(parsed) && parsed > 0) {
+                                        setAssumedOptionCount(entry.partIds, parsed);
+                                      }
+                                      setAssumedCountDraft(null);
+                                    }
+                                  }}
+                                  aria-label={`${translatePartNames(entry.formattedCode)} ${t('app.assumed_hits')}`}
+                                />
+                                <button
+                                  type="button"
+                                  className="counter-btn"
+                                  onClick={() => {
+                                    setAssumedCountDraft(null);
+                                    setAssumedOptionCount(entry.partIds, entry.count + 1);
+                                  }}
+                                  disabled={entry.count >= 20}
+                                  aria-label={t('app.increase_assumed')}
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                  </svg>
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                className="assumed-hit-remove-btn"
+                                onClick={() => {
+                                  setAssumedCountDraft(null);
+                                  setAssumedOptionCount(entry.partIds, 0);
+                                }}
+                                title={t('app.remove_assumed')}
+                                aria-label={t('app.remove_assumed')}
+                              >
+                                &times;
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
                 
                 <div style={{ marginTop: '2.2rem' }}>
