@@ -221,8 +221,9 @@ function App() {
   }, [health, mode, fireMode, fireInterval, burstDelay, burstCount, missedShots, damages, extractedRanges, selectedRangeIndex]);
 
   const [activePart, setActivePart] = useState<PartId | null>(null);
-  const [assumedCounts, setAssumedCounts] = useState<Partial<Record<PartId, number>>>({});
-  const [assumedCountDraft, setAssumedCountDraft] = useState<{ key: string; value: string } | null>(null);
+  const [assumedRows, setAssumedRows] = useState<{ uid: number; anchorPartId: PartId; count: number }[]>([]);
+  const nextAssumedRowIdRef = useRef<number>(1);
+  const [assumedCountDraft, setAssumedCountDraft] = useState<{ uid: number; value: string } | null>(null);
 
   // --- Theme State ---
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -654,7 +655,7 @@ function App() {
     setBurstCount('');
     setExtractedRanges([]);
     setSelectedRangeIndex(0);
-    setAssumedCounts({});
+    setAssumedRows([]);
     setAssumedCountDraft(null);
   };
 
@@ -1043,38 +1044,79 @@ function App() {
       });
   }, [damages]);
 
-  const { activeAssumedEntries, unselectedAssumedOptions, totalAssumedCount } = useMemo(() => {
-    const active: ((typeof assumedPartOptions)[number] & { count: number })[] = [];
-    const unselected: (typeof assumedPartOptions)[number][] = [];
-    let total = 0;
+  const { resolvedAssumedRows, activeAssumedEntries, unselectedAssumedOptions, totalAssumedCount } = useMemo(() => {
+    const byKey = new Map<string, { uid: number; opt: (typeof assumedPartOptions)[number]; count: number }>();
 
-    for (const opt of assumedPartOptions) {
-      const count = opt.partIds.reduce((sum, pid) => sum + (assumedCounts[pid] || 0), 0);
-      if (count > 0) {
-        active.push({ ...opt, count });
-        total += count;
+    for (const row of assumedRows) {
+      const matchedOpt = assumedPartOptions.find(opt => opt.partIds.includes(row.anchorPartId));
+      if (!matchedOpt) continue;
+      const clampedRowCount = Math.max(0, Math.min(20, row.count));
+      const existing = byKey.get(matchedOpt.key);
+      if (existing) {
+        existing.count = Math.min(20, existing.count + clampedRowCount);
       } else {
-        unselected.push(opt);
+        byKey.set(matchedOpt.key, { uid: row.uid, opt: matchedOpt, count: clampedRowCount });
       }
     }
 
+    const resolved = Array.from(byKey.values());
+    const usedKeys = new Set(resolved.map(r => r.opt.key));
+    const unselected = assumedPartOptions.filter(opt => !usedKeys.has(opt.key));
+    const active = resolved
+      .filter(r => r.count > 0)
+      .sort((a, b) => b.opt.damage - a.opt.damage)
+      .map(r => ({ ...r.opt, count: r.count }));
+    const total = active.reduce((s, r) => s + r.count, 0);
+
     return {
+      resolvedAssumedRows: resolved,
       activeAssumedEntries: active,
       unselectedAssumedOptions: unselected,
       totalAssumedCount: total,
     };
-  }, [assumedPartOptions, assumedCounts]);
+  }, [assumedRows, assumedPartOptions]);
 
-  const setAssumedOptionCount = (partIds: PartId[], nextCount: number) => {
+  const handleAddAssumedRow = () => {
+    const nextOpt = unselectedAssumedOptions[0];
+    if (!nextOpt) return;
+    const uid = nextAssumedRowIdRef.current++;
+    setAssumedCountDraft(null);
+    setAssumedRows([
+      ...resolvedAssumedRows.map(r => ({ uid: r.uid, anchorPartId: r.opt.partIds[0], count: r.count })),
+      { uid, anchorPartId: nextOpt.partIds[0], count: 1 },
+    ]);
+  };
+
+  const handleChangeAssumedRowPart = (uid: number, nextOptKey: string) => {
+    const targetOpt = assumedPartOptions.find(o => o.key === nextOptKey);
+    if (!targetOpt) return;
+    setAssumedRows(
+      resolvedAssumedRows.map(r => ({
+        uid: r.uid,
+        anchorPartId: r.uid === uid ? targetOpt.partIds[0] : r.opt.partIds[0],
+        count: r.count,
+      }))
+    );
+  };
+
+  const handleUpdateAssumedRowCount = (uid: number, nextCount: number) => {
     const clamped = Math.max(0, Math.min(20, nextCount));
-    setAssumedCounts((prev) => {
-      const next = { ...prev };
-      for (const pid of partIds) delete next[pid];
-      if (clamped > 0 && partIds.length > 0) {
-        next[partIds[0]] = clamped;
-      }
-      return next;
-    });
+    setAssumedRows(
+      resolvedAssumedRows.map(r => ({
+        uid: r.uid,
+        anchorPartId: r.opt.partIds[0],
+        count: r.uid === uid ? clamped : r.count,
+      }))
+    );
+  };
+
+  const handleRemoveAssumedRow = (uid: number) => {
+    setAssumedCountDraft(null);
+    setAssumedRows(
+      resolvedAssumedRows
+        .filter(r => r.uid !== uid)
+        .map(r => ({ uid: r.uid, anchorPartId: r.opt.partIds[0], count: r.count }))
+    );
   };
 
   const { probResults, combinations, maxSTK, isReady } = useMemo(() => {
@@ -2128,15 +2170,15 @@ function App() {
                   </div>
                 )}
 
-                <div className={`assumed-hits-card ${activeAssumedEntries.length > 0 ? 'active' : ''}`}>
+                <div className={`assumed-hits-card ${totalAssumedCount > 0 ? 'active' : ''}`}>
                   <div className="assumed-hits-header">
-                    <label htmlFor="assumed-part-select">{t('app.assumed_hits')}</label>
-                    {activeAssumedEntries.length > 0 && (
+                    <span className="assumed-hits-title">{t('app.assumed_hits')}</span>
+                    {resolvedAssumedRows.length > 0 && (
                       <button
                         type="button"
                         className="assumed-hits-reset-btn"
                         onClick={() => {
-                          setAssumedCounts({});
+                          setAssumedRows([]);
                           setAssumedCountDraft(null);
                         }}
                       >
@@ -2145,48 +2187,39 @@ function App() {
                     )}
                   </div>
 
-                  <div className="custom-select-wrapper assumed-part-select-wrap">
-                    <select
-                      id="assumed-part-select"
-                      className="custom-select"
-                      value=""
-                      disabled={unselectedAssumedOptions.length === 0}
-                      onChange={(e) => {
-                        const opt = unselectedAssumedOptions.find((o) => o.key === e.target.value);
-                        if (opt) {
-                          setAssumedOptionCount(opt.partIds, 1);
-                          setAssumedCountDraft(null);
-                        }
-                      }}
-                    >
-                      <option value="">
-                        {unselectedAssumedOptions.length > 0
-                          ? t('app.assumed_add')
-                          : t('app.assumed_all_added')}
-                      </option>
-                      {unselectedAssumedOptions.map((opt) => (
-                        <option key={opt.key} value={opt.key}>
-                          {translatePartNames(opt.formattedCode)} ({opt.damage})
-                        </option>
-                      ))}
-                    </select>
-                    <svg className="select-arrow-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
-                  </div>
-
-                  {activeAssumedEntries.length > 0 && (
+                  {resolvedAssumedRows.length > 0 && (
                     <div className="assumed-hits-list">
-                      {activeAssumedEntries.map((entry) => {
+                      {resolvedAssumedRows.map((row) => {
+                        const usedByOtherRow = new Set(
+                          resolvedAssumedRows.filter(other => other.uid !== row.uid).map(other => other.opt.key)
+                        );
                         const draftVal =
-                          assumedCountDraft && assumedCountDraft.key === entry.key
+                          assumedCountDraft && assumedCountDraft.uid === row.uid
                             ? assumedCountDraft.value
-                            : String(entry.count);
+                            : String(row.count);
                         return (
-                          <div key={entry.key} className="assumed-hit-row">
-                            <span className="assumed-hit-label">
-                              {translatePartNames(entry.formattedCode)} ({entry.damage})
-                            </span>
+                          <div key={row.uid} className="assumed-hit-row">
+                            <div className="custom-select-wrapper assumed-row-select-wrap">
+                              <select
+                                className="custom-select"
+                                value={row.opt.key}
+                                onChange={(e) => handleChangeAssumedRowPart(row.uid, e.target.value)}
+                                aria-label={t('app.assumed_hits')}
+                              >
+                                {assumedPartOptions.map((opt) => (
+                                  <option
+                                    key={opt.key}
+                                    value={opt.key}
+                                    disabled={usedByOtherRow.has(opt.key)}
+                                  >
+                                    {translatePartNames(opt.formattedCode)} ({opt.damage})
+                                  </option>
+                                ))}
+                              </select>
+                              <svg className="select-arrow-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="6 9 12 15 18 9"></polyline>
+                              </svg>
+                            </div>
                             <div className="assumed-hit-row-actions">
                               <div className="counter-control assumed-hits-counter">
                                 <button
@@ -2194,8 +2227,9 @@ function App() {
                                   className="counter-btn"
                                   onClick={() => {
                                     setAssumedCountDraft(null);
-                                    setAssumedOptionCount(entry.partIds, entry.count - 1);
+                                    handleUpdateAssumedRowCount(row.uid, row.count - 1);
                                   }}
+                                  disabled={row.count <= 0}
                                   aria-label={t('app.decrease_assumed')}
                                 >
                                   <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
@@ -2206,44 +2240,40 @@ function App() {
                                   type="number"
                                   min="0"
                                   max="20"
-                                  className="counter-input has-missed"
+                                  className={`counter-input ${row.count > 0 ? 'has-missed' : ''}`}
                                   value={draftVal}
-                                  onFocus={() => setAssumedCountDraft({ key: entry.key, value: String(entry.count) })}
+                                  onFocus={() => setAssumedCountDraft({ uid: row.uid, value: String(row.count) })}
                                   onChange={(e) => {
                                     const val = e.target.value;
                                     if (val === '') {
-                                      setAssumedCountDraft({ key: entry.key, value: '' });
+                                      setAssumedCountDraft({ uid: row.uid, value: '' });
                                       return;
                                     }
                                     if (/^\d+$/.test(val)) {
                                       const nextCount = Math.min(20, parseInt(val, 10));
-                                      setAssumedCountDraft({ key: entry.key, value: String(nextCount) });
-                                      if (nextCount > 0) {
-                                        setAssumedOptionCount(entry.partIds, nextCount);
-                                      }
+                                      setAssumedCountDraft({ uid: row.uid, value: String(nextCount) });
+                                      handleUpdateAssumedRowCount(row.uid, nextCount);
                                     }
                                   }}
                                   onBlur={() => {
-                                    if (assumedCountDraft && assumedCountDraft.key === entry.key) {
+                                    if (assumedCountDraft && assumedCountDraft.uid === row.uid) {
                                       const parsed = parseInt(assumedCountDraft.value, 10);
-                                      if (assumedCountDraft.value === '0') {
-                                        setAssumedOptionCount(entry.partIds, 0);
-                                      } else if (!isNaN(parsed) && parsed > 0) {
-                                        setAssumedOptionCount(entry.partIds, parsed);
+                                      if (!isNaN(parsed)) {
+                                        handleUpdateAssumedRowCount(row.uid, parsed);
                                       }
                                       setAssumedCountDraft(null);
                                     }
                                   }}
-                                  aria-label={`${translatePartNames(entry.formattedCode)} ${t('app.assumed_hits')}`}
+                                  aria-label={`${translatePartNames(row.opt.formattedCode)} ${t('app.assumed_hits')}`}
                                 />
                                 <button
                                   type="button"
                                   className="counter-btn"
                                   onClick={() => {
                                     setAssumedCountDraft(null);
-                                    setAssumedOptionCount(entry.partIds, entry.count + 1);
+                                    handleUpdateAssumedRowCount(row.uid, row.count + 1);
                                   }}
-                                  disabled={entry.count >= 20}
+                                  disabled={row.count >= 20}
                                   aria-label={t('app.increase_assumed')}
                                 >
                                   <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
@@ -2255,10 +2285,7 @@ function App() {
                               <button
                                 type="button"
                                 className="assumed-hit-remove-btn"
-                                onClick={() => {
-                                  setAssumedCountDraft(null);
-                                  setAssumedOptionCount(entry.partIds, 0);
-                                }}
+                                onClick={() => handleRemoveAssumedRow(row.uid)}
                                 title={t('app.remove_assumed')}
                                 aria-label={t('app.remove_assumed')}
                               >
@@ -2269,6 +2296,16 @@ function App() {
                         );
                       })}
                     </div>
+                  )}
+
+                  {unselectedAssumedOptions.length > 0 && (
+                    <button
+                      type="button"
+                      className={`btn assumed-add-btn ${resolvedAssumedRows.length > 0 ? 'has-rows' : ''}`}
+                      onClick={handleAddAssumedRow}
+                    >
+                      {t('btn.add_assumed')}
+                    </button>
                   )}
                 </div>
                 
