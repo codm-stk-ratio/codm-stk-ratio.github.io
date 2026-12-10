@@ -4,48 +4,90 @@ export interface BodyPartStats {
   probability: number; // 0 to 100
 }
 
+export interface AssumedHitInput {
+  names: string[];
+  damage: number;
+  count: number;
+}
+
 export interface KillProbabilityResult {
   shots: number;
   probability: number; // 0 to 100
   cumulativeProbability: number; // 0 to 100
 }
 
+export interface KillCombinationPart {
+  name: string;
+  count: number;
+  damage: number;
+  assumed?: boolean;
+}
+
 export interface KillCombination {
   shots: number;
-  parts: { name: string; count: number; damage: number }[];
+  parts: KillCombinationPart[];
 }
 
 export function calculateKillProbabilities(
   health: number,
   bodyParts: BodyPartStats[],
-  maxShots: number = 20
+  maxShots: number = 20,
+  assumedHits: Pick<AssumedHitInput, 'names' | 'count'>[] = []
 ): KillProbabilityResult[] {
-  // Normalize probabilities to sum to 1
-  const totalProb = bodyParts.reduce((sum, part) => sum + part.probability, 0);
-  if (totalProb === 0) return [];
-
   const EPSILON = 1e-9;
-  const parts = bodyParts.map(p => ({
-    damage: p.damage,
-    prob: p.probability / totalProb
-  })).filter(p => p.damage > 0);
+  const validParts = bodyParts.filter(p => p.damage > 0);
+  if (validParts.length === 0) return [];
 
-  if (parts.length === 0) return [];
+  const totalProb = validParts.reduce((sum, part) => sum + part.probability, 0);
+  const parts = totalProb > 0
+    ? validParts.filter(p => p.probability > 0).map(p => ({
+        damage: p.damage,
+        prob: p.probability / totalProb,
+      }))
+    : validParts.map(p => ({
+        damage: p.damage,
+        prob: 1 / validParts.length,
+      }));
+
+  // Build deterministic/conditional step distributions for each assumed shot
+  const assumedStepDists: { damage: number; prob: number }[][] = [];
+  for (const assumed of assumedHits) {
+    if (assumed.count <= 0 || assumed.names.length === 0) continue;
+    const nameSet = new Set(assumed.names);
+    const matching = validParts.filter(p => nameSet.has(p.name));
+    if (matching.length === 0) continue;
+
+    const groupProbSum = matching.reduce((s, p) => s + p.probability, 0);
+    const mergedByDmg = new Map<number, number>();
+    for (const m of matching) {
+      const weight = groupProbSum > 0 ? m.probability / groupProbSum : 1 / matching.length;
+      mergedByDmg.set(m.damage, (mergedByDmg.get(m.damage) || 0) + weight);
+    }
+    const stepDist = Array.from(mergedByDmg.entries())
+      .filter(([, prob]) => prob > 0)
+      .map(([damage, prob]) => ({ damage, prob }));
+
+    for (let i = 0; i < assumed.count; i++) {
+      assumedStepDists.push(stepDist);
+    }
+  }
 
   let currentDp = new Map<number, number>();
-  currentDp.set(0, 1.0); 
+  currentDp.set(0, 1.0);
 
   const results: KillProbabilityResult[] = [];
   let cumulative = 0;
+  const totalMaxShots = assumedStepDists.length + maxShots;
 
-  for (let n = 1; n <= maxShots; n++) {
+  for (let n = 1; n <= totalMaxShots; n++) {
     const nextDp = new Map<number, number>();
     let probKilledThisShot = 0;
+    const stepParts = n <= assumedStepDists.length ? assumedStepDists[n - 1] : parts;
 
     for (const [dmg, prob] of currentDp.entries()) {
       if (dmg >= health) continue;
 
-      for (const part of parts) {
+      for (const part of stepParts) {
         const newDmg = dmg + part.damage;
         const transitionProb = prob * part.prob;
 
@@ -76,7 +118,7 @@ export function calculateKillProbabilities(
 
 const CANONICAL_PART_ORDER = ['HEAD', 'CHEST', 'STOMACH', 'UPPER ARM', 'LOWER ARM', 'LEG'];
 
-function collapseBodyPartNames(partSet: Set<string>): string[] {
+export function collapseBodyPartNames(partSet: Set<string>): string[] {
   const result: string[] = [];
   const hasUpperArm = partSet.has('UPPER ARM');
   const hasLowerArm = partSet.has('LOWER ARM');
@@ -102,6 +144,26 @@ function collapseBodyPartNames(partSet: Set<string>): string[] {
   return result;
 }
 
+export function formatPartSetLabel(
+  applicableSet: Set<string>,
+  allActivePartNames: string[]
+): string {
+  if (allActivePartNames.length > 0 && applicableSet.size === allActivePartNames.length) {
+    return 'ANY_PART';
+  }
+
+  const collapsedApplicable = collapseBodyPartNames(applicableSet);
+  const excludedSet = new Set(allActivePartNames.filter((name) => !applicableSet.has(name)));
+  const collapsedExcluded = collapseBodyPartNames(excludedSet);
+
+  // Use concise exclusion when omitting a single body group is shorter than listing 3+ parts
+  if (collapsedExcluded.length === 1 && collapsedApplicable.length >= 3) {
+    return `EXCEPT:${collapsedExcluded[0]}`;
+  }
+
+  return collapsedApplicable.join('/');
+}
+
 function getLabelForDamage(
   reqDmg: number,
   uniqueDamages: number[],
@@ -118,23 +180,40 @@ function getLabelForDamage(
     }
   }
 
-  if (applicableSet.size === allActivePartNames.length) {
-    return 'ANY_PART';
-  }
-
-  const collapsedApplicable = collapseBodyPartNames(applicableSet);
-  const excludedSet = new Set(allActivePartNames.filter((name) => !applicableSet.has(name)));
-  const collapsedExcluded = collapseBodyPartNames(excludedSet);
-
-  // Use concise exclusion when omitting a single body group is shorter than listing 3+ parts
-  if (collapsedExcluded.length === 1 && collapsedApplicable.length >= 3) {
-    return `EXCEPT:${collapsedExcluded[0]}`;
-  }
-
-  return collapsedApplicable.join('/');
+  return formatPartSetLabel(applicableSet, allActivePartNames);
 }
 
-export function calculateCombinations(health: number, bodyParts: BodyPartStats[], maxCombinationShots: number = 20): Record<number, KillCombination[]> {
+export function calculateMaxSTK(
+  health: number,
+  bodyParts: BodyPartStats[],
+  assumedHit?: AssumedHitInput | null
+): number {
+  const EPSILON = 1e-9;
+  const allDamages = bodyParts.map(p => p.damage).filter(d => d > 0);
+  if (allDamages.length === 0) return 0;
+  const minDmg = Math.min(...allDamages);
+
+  const assumedCount = assumedHit && assumedHit.count > 0 && assumedHit.damage > 0 ? assumedHit.count : 0;
+  if (assumedCount === 0 || !assumedHit) {
+    return Math.ceil((health - EPSILON) / minDmg);
+  }
+
+  for (let s = 1; s <= assumedCount; s++) {
+    if (s * assumedHit.damage >= health - EPSILON) {
+      return s;
+    }
+  }
+
+  const remainingHealth = health - assumedCount * assumedHit.damage;
+  return assumedCount + Math.ceil((remainingHealth - EPSILON) / minDmg);
+}
+
+export function calculateCombinations(
+  health: number,
+  bodyParts: BodyPartStats[],
+  maxCombinationShots: number = 20,
+  assumedHit?: AssumedHitInput | null
+): Record<number, KillCombination[]> {
   const EPSILON = 1e-9;
   // Group by damage to reduce duplicates (e.g. if Stomach and Arms have same damage, treat as one)
   const dmgGroups = new Map<number, string[]>();
@@ -151,16 +230,46 @@ export function calculateCombinations(health: number, bodyParts: BodyPartStats[]
   
   if (!minDamage) return {};
 
-  const actualMaxShots = Math.ceil(health / minDamage);
-  const maxShots = Math.min(actualMaxShots, maxCombinationShots);
+  const allActivePartNames = Array.from(
+    new Set(bodyParts.filter(p => p.damage > 0).map(p => p.name))
+  );
+
+  const k = assumedHit && assumedHit.count > 0 && assumedHit.damage > 0 ? assumedHit.count : 0;
+  let assumedPartEntry: KillCombinationPart | null = null;
+  let targetHealth = health;
+
+  if (k > 0 && assumedHit) {
+    const assumedLabel = formatPartSetLabel(new Set(assumedHit.names), allActivePartNames);
+    for (let s = 1; s <= k; s++) {
+      if (s * assumedHit.damage >= health - EPSILON) {
+        return {
+          [s]: [{
+            shots: s,
+            parts: [{
+              name: assumedLabel,
+              count: s,
+              damage: assumedHit.damage,
+              assumed: true,
+            }],
+          }],
+        };
+      }
+    }
+    targetHealth = health - k * assumedHit.damage;
+    assumedPartEntry = {
+      name: assumedLabel,
+      count: k,
+      damage: assumedHit.damage,
+      assumed: true,
+    };
+  }
+
+  const actualMaxShots = Math.ceil((targetHealth - EPSILON) / minDamage);
+  const maxRemainingShots = Math.min(actualMaxShots, Math.max(1, maxCombinationShots - k));
   const combinations: Record<number, KillCombination[]> = {};
   
   let iterations = 0;
   const MAX_ITERATIONS = 50000; // Fail-safe to prevent browser hang on low-end phones
-
-  const allActivePartNames = Array.from(
-    new Set(bodyParts.filter(p => p.damage > 0).map(p => p.name))
-  );
 
   const findCombs = (
     index: number,
@@ -170,16 +279,16 @@ export function calculateCombinations(health: number, bodyParts: BodyPartStats[]
   ) => {
     if (iterations++ > MAX_ITERATIONS) return;
 
-    // If we've reached or exceeded health
-    if (currentSum >= health - EPSILON) {
+    // If we've reached or exceeded targetHealth
+    if (currentSum >= targetHealth - EPSILON) {
       
       // The condition for a "minimal" kill combination: removing the smallest shot does NOT kill
       const minDmgInComb = currentCombination[currentCombination.length - 1].dmg;
       
-      if (currentSum - minDmgInComb < health - EPSILON) {
+      if (currentSum - minDmgInComb < targetHealth - EPSILON) {
         
         // Ensure it is a "boundary" combination: 
-        // Lowering ANY single shot to the NEXT available lower damage tier must drop the sum below health.
+        // Lowering ANY single shot to the NEXT available lower damage tier must drop the sum below targetHealth.
         // If it doesn't, this combination is redundant (a strictly better version of another valid combination).
         let isBoundary = true;
         
@@ -191,7 +300,7 @@ export function calculateCombinations(health: number, bodyParts: BodyPartStats[]
             const lowerDmg = uniqueDamages[nextSmallerIndex];
             const downgradedSum = currentSum - dmg + lowerDmg;
             
-            if (downgradedSum >= health - EPSILON) {
+            if (downgradedSum >= targetHealth - EPSILON) {
               isBoundary = false;
               break;
             }
@@ -199,26 +308,32 @@ export function calculateCombinations(health: number, bodyParts: BodyPartStats[]
         }
 
         if (isBoundary) {
-          if (!combinations[currentCount]) combinations[currentCount] = [];
-          
-          combinations[currentCount].push({
-            shots: currentCount,
-            parts: currentCombination.map(c => ({
-              damage: c.dmg,
-              count: c.count,
-              name: getLabelForDamage(c.dmg, uniqueDamages, dmgGroups, allActivePartNames)
-            }))
+          const totalCount = k + currentCount;
+          if (!combinations[totalCount]) combinations[totalCount] = [];
+
+          const mappedParts: KillCombinationPart[] = currentCombination.map(c => ({
+            damage: c.dmg,
+            count: c.count,
+            name: getLabelForDamage(c.dmg, uniqueDamages, dmgGroups, allActivePartNames)
+          }));
+          if (assumedPartEntry) {
+            mappedParts.unshift(assumedPartEntry);
+          }
+
+          combinations[totalCount].push({
+            shots: totalCount,
+            parts: mappedParts,
           });
         }
       }
       return;
     }
 
-    if (index >= uniqueDamages.length || currentCount >= maxShots) return;
+    if (index >= uniqueDamages.length || currentCount >= maxRemainingShots) return;
 
     const dmg = uniqueDamages[index];
     // Max times we could potentially pick this damage
-    const maxPicks = Math.ceil((health - currentSum) / dmg);
+    const maxPicks = Math.ceil((targetHealth - currentSum) / dmg);
 
     for (let count = maxPicks; count >= 0; count--) {
       if (count > 0) {

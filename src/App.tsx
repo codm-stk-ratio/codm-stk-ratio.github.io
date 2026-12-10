@@ -1,8 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CharacterModel, bodyPartsList, partConfigs } from './components/CharacterModel';
 import type { PartId } from './components/CharacterModel';
-import { calculateKillProbabilities, calculateCombinations } from './utils/ttkMath';
-import type { BodyPartStats } from './utils/ttkMath';
+import {
+  calculateKillProbabilities,
+  calculateCombinations,
+  calculateMaxSTK,
+  formatPartSetLabel,
+  type BodyPartStats,
+  type AssumedHitInput,
+} from './utils/ttkMath';
 import { scanDamageImageFile, DAMAGE_TABLE_PARTS, type ExtractedRange } from './utils/imageScanner';
 import {
   API_PROVIDERS,
@@ -215,6 +221,8 @@ function App() {
   }, [health, mode, fireMode, fireInterval, burstDelay, burstCount, missedShots, damages, extractedRanges, selectedRangeIndex]);
 
   const [activePart, setActivePart] = useState<PartId | null>(null);
+  const [assumedPartKey, setAssumedPartKey] = useState<string>('');
+  const [assumedHits, setAssumedHits] = useState<number>(0);
 
   // --- Theme State ---
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -261,6 +269,17 @@ function App() {
       str = str.replace(`{${i}}`, String(arg));
     });
     return str;
+  };
+
+  const translatePartToken = (token: string) =>
+    t('part.' + token.toLowerCase().replace(/\s+/g, '_'));
+
+  const translatePartNames = (name: string) => {
+    if (name === 'ANY_PART') return t('part.any_part');
+    if (name.startsWith('EXCEPT:')) {
+      return t('part.except', translatePartToken(name.slice('EXCEPT:'.length)));
+    }
+    return name.split('/').map(translatePartToken).join('/');
   };
 
   // --- NEW: Saved Builds State ---
@@ -635,6 +654,8 @@ function App() {
     setBurstCount('');
     setExtractedRanges([]);
     setSelectedRangeIndex(0);
+    setAssumedPartKey('');
+    setAssumedHits(0);
   };
 
   const handleProcessImageFile = async (file: File | Blob) => {
@@ -993,6 +1014,43 @@ function App() {
     setRangeEditor(null);
   };
 
+  const assumedPartOptions = useMemo(() => {
+    const dmgBuckets = new Map<number, typeof bodyPartsList>();
+    for (const part of bodyPartsList) {
+      const dmg = parseFloat(damages[part.id]);
+      if (isNaN(dmg) || dmg <= 0) continue;
+      if (!dmgBuckets.has(dmg)) dmgBuckets.set(dmg, []);
+      dmgBuckets.get(dmg)!.push(part);
+    }
+    const allActiveNames = bodyPartsList
+      .filter(p => {
+        const dmg = parseFloat(damages[p.id]);
+        return !isNaN(dmg) && dmg > 0;
+      })
+      .map(p => p.label);
+
+    return Array.from(dmgBuckets.entries())
+      .sort((a, b) => b[0] - a[0])
+      .map(([damage, parts]) => {
+        const labels = parts.map(p => p.label);
+        return {
+          key: parts.map(p => p.id).join(','),
+          partIds: parts.map(p => p.id),
+          labels,
+          damage,
+          formattedCode: formatPartSetLabel(new Set(labels), allActiveNames),
+        };
+      });
+  }, [damages]);
+
+  const activeAssumedOption = useMemo(() => {
+    if (!assumedPartKey || assumedPartOptions.length === 0) return null;
+    const exact = assumedPartOptions.find(opt => opt.key === assumedPartKey);
+    if (exact) return exact;
+    const primaryId = assumedPartKey.split(',')[0] as PartId;
+    return assumedPartOptions.find(opt => opt.partIds.includes(primaryId)) || null;
+  }, [assumedPartKey, assumedPartOptions]);
+
   const { probResults, combinations, maxSTK, isReady } = useMemo(() => {
     // Check if any damage field is empty or 0
     const hasEmpty = bodyPartsList.some(p => damages[p.id] === '' || parseFloat(damages[p.id]) === 0);
@@ -1007,15 +1065,29 @@ function App() {
       probability: FIXED_PROBABILITIES[mode][p.id]
     }));
     
-    const probs = calculateKillProbabilities(health, inputParts, 20);
-    const combs = calculateCombinations(health, inputParts);
-    
-    const allDamages = inputParts.map(p => p.damage).filter(d => d > 0);
-    const minDmg = allDamages.length > 0 ? Math.min(...allDamages) : 1;
-    const max = Math.ceil(health / minDmg);
+    const assumedInput: AssumedHitInput | null =
+      activeAssumedOption && assumedHits > 0
+        ? {
+            names: activeAssumedOption.labels,
+            damage: activeAssumedOption.damage,
+            count: assumedHits,
+          }
+        : null;
+    const assumedProbList = assumedInput
+      ? [{ names: assumedInput.names, count: assumedInput.count }]
+      : [];
+
+    const probs = calculateKillProbabilities(health, inputParts, 20, assumedProbList);
+    const combs = calculateCombinations(
+      health,
+      inputParts,
+      Math.max(20, assumedHits + 20),
+      assumedInput
+    );
+    const max = calculateMaxSTK(health, inputParts, assumedInput);
 
     return { probResults: probs, combinations: combs, maxSTK: max, isReady: true };
-  }, [health, damages, mode]);
+  }, [health, damages, mode, activeAssumedOption, assumedHits]);
 
   const fiNum = parseFloat(fireInterval);
   const bdNum = parseFloat(burstDelay);
@@ -1072,7 +1144,11 @@ function App() {
           probability: FIXED_PROBABILITIES[mode][p.id],
         }));
 
-        const probs = calculateKillProbabilities(health, inputParts, 20).filter(p => p.probability > 0.01);
+        const assumedProbList =
+          activeAssumedOption && assumedHits > 0
+            ? [{ names: activeAssumedOption.labels, count: assumedHits }]
+            : [];
+        const probs = calculateKillProbabilities(health, inputParts, 20, assumedProbList).filter(p => p.probability > 0.01);
         const levels = probs.map(p => {
           const totalShots = p.shots + missedShots;
           let yVal = totalShots;
@@ -1105,7 +1181,7 @@ function App() {
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null && item.levels.length > 0);
-  }, [extractedRanges, isReady, damages, mode, health, missedShots, hasValidTiming, fireMode, fiNum, bdNum, bcNum]);
+  }, [extractedRanges, isReady, damages, mode, health, missedShots, hasValidTiming, fireMode, fiNum, bdNum, bcNum, activeAssumedOption, assumedHits]);
 
   const renderChartCanvas = (): HTMLCanvasElement | null => {
     if (rangeChartData.length === 0) return null;
@@ -2030,8 +2106,106 @@ function App() {
                     </button>
                   </div>
                 )}
+
+                <div className={`assumed-hits-card ${assumedHits > 0 && activeAssumedOption ? 'active' : ''}`}>
+                  <div className="assumed-hits-header">
+                    <label htmlFor="assumed-part-select">{t('app.assumed_hits')}</label>
+                    {assumedHits > 0 && activeAssumedOption && (
+                      <button
+                        type="button"
+                        className="assumed-hits-reset-btn"
+                        onClick={() => {
+                          setAssumedPartKey('');
+                          setAssumedHits(0);
+                        }}
+                      >
+                        {t('btn.reset')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="assumed-hits-controls">
+                    <div className="custom-select-wrapper assumed-part-select-wrap">
+                      <select
+                        id="assumed-part-select"
+                        className="custom-select"
+                        value={activeAssumedOption ? activeAssumedOption.key : ''}
+                        onChange={(e) => {
+                          const key = e.target.value;
+                          setAssumedPartKey(key);
+                          if (!key) {
+                            setAssumedHits(0);
+                          } else if (assumedHits === 0) {
+                            setAssumedHits(1);
+                          }
+                        }}
+                      >
+                        <option value="">{t('app.assumed_none')}</option>
+                        {assumedPartOptions.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {translatePartNames(opt.formattedCode)} ({opt.damage})
+                          </option>
+                        ))}
+                      </select>
+                      <svg className="select-arrow-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                      </svg>
+                    </div>
+                    <div className="counter-control assumed-hits-counter">
+                      <button
+                        type="button"
+                        className="counter-btn"
+                        onClick={() => setAssumedHits((prev) => Math.max(0, prev - 1))}
+                        disabled={assumedHits <= 0}
+                        aria-label={t('app.decrease_assumed')}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                          <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                      </button>
+                      <input
+                        type="number"
+                        min="0"
+                        max="20"
+                        className={`counter-input ${assumedHits > 0 && activeAssumedOption ? 'has-missed' : ''}`}
+                        value={assumedHits}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            setAssumedHits(0);
+                            return;
+                          }
+                          if (/^\d+$/.test(val)) {
+                            const nextCount = Math.min(20, parseInt(val, 10));
+                            if (nextCount > 0 && !activeAssumedOption && assumedPartOptions.length > 0) {
+                              setAssumedPartKey(assumedPartOptions[0].key);
+                            }
+                            setAssumedHits(nextCount);
+                          }
+                        }}
+                        aria-label={t('app.assumed_hits')}
+                      />
+                      <button
+                        type="button"
+                        className="counter-btn"
+                        onClick={() => {
+                          if (!activeAssumedOption && assumedPartOptions.length > 0) {
+                            setAssumedPartKey(assumedPartOptions[0].key);
+                          }
+                          setAssumedHits((prev) => Math.min(20, prev + 1));
+                        }}
+                        disabled={assumedPartOptions.length === 0 || assumedHits >= 20}
+                        aria-label={t('app.increase_assumed')}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
+                          <line x1="12" y1="5" x2="12" y2="19"></line>
+                          <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
                 
-                <div style={{ marginTop: '3rem' }}>
+                <div style={{ marginTop: '2.2rem' }}>
                   <h2>{t('title.shot_combinations')}</h2>
                   <p style={{ opacity: 0.7, marginBottom: '1rem', lineHeight: '1.5' }}>
                     {t('subtitle.shot_combinations')}
@@ -2042,17 +2216,6 @@ function App() {
                     const totalStk = stk + missedShots;
                     const combs = combinations[stk];
                     if (combs.length === 0) return null;
-
-                    const translatePartToken = (token: string) =>
-                      t('part.' + token.toLowerCase().replace(/\s+/g, '_'));
-
-                    const translatePartNames = (name: string) => {
-                      if (name === 'ANY_PART') return t('part.any_part');
-                      if (name.startsWith('EXCEPT:')) {
-                        return t('part.except', translatePartToken(name.slice('EXCEPT:'.length)));
-                      }
-                      return name.split('/').map(translatePartToken).join('/');
-                    };
 
                     return (
                       <div key={stk} style={{ marginBottom: '1.5rem', backgroundColor: 'var(--card-bg)', padding: '1rem', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
@@ -2066,7 +2229,18 @@ function App() {
                           <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: '1.6' }}>
                             {combs.map((comb, idx) => (
                               <li key={idx}>
-                                {comb.parts.map(p => `${p.count}x ${translatePartNames(p.name)} (${p.damage})`).join(' + ')}
+                                {comb.parts.map((p, pIdx) => (
+                                  <React.Fragment key={pIdx}>
+                                    {pIdx > 0 && ' + '}
+                                    {p.assumed ? (
+                                      <span className="assumed-comb-tag">
+                                        {p.count}x {translatePartNames(p.name)} ({p.damage})
+                                      </span>
+                                    ) : (
+                                      `${p.count}x ${translatePartNames(p.name)} (${p.damage})`
+                                    )}
+                                  </React.Fragment>
+                                ))}
                                 {missedShots > 0 && ` + ${missedShots}x ${t('part.miss')} (0)`}
                               </li>
                             ))}

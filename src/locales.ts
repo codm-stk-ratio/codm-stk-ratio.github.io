@@ -139,7 +139,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} will fill this range',
     'table.delete_fill_hint_dist': '{0} will fill this range ({1} - {2}m)',
     'btn.back': 'Back',
-    'btn.close': 'Close'
+    'btn.close': 'Close',
+    'app.assumed_hits': 'Assumed Part Hits',
+    'app.assumed_none': 'None (Random)',
+    'btn.reset': 'Reset',
+    'app.decrease_assumed': 'Decrease assumed hits',
+    'app.increase_assumed': 'Increase assumed hits'
   },
   vi: {
     'alert.duplicate_damage': 'Lỗi: Một cấu hình với các chỉ số sát thương y hệt đã được lưu trước đó!',
@@ -265,7 +270,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} sẽ lấp đầy tầm bắn này',
     'table.delete_fill_hint_dist': '{0} sẽ lấp đầy ({1} - {2}m)',
     'btn.back': 'Quay lại',
-    'btn.close': 'Đóng'
+    'btn.close': 'Đóng',
+    'app.assumed_hits': 'Giả định bắn trúng bộ phận',
+    'app.assumed_none': 'Không giả định',
+    'btn.reset': 'Đặt lại',
+    'app.decrease_assumed': 'Giảm số lần giả định',
+    'app.increase_assumed': 'Tăng số lần giả định'
   },
   th: {
     'alert.duplicate_damage': 'ข้อผิดพลาด: มีการตั้งค่าความเสียหายนี้อยู่แล้ว!',
@@ -391,7 +401,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} จะแทนที่ระยะนี้',
     'table.delete_fill_hint_dist': '{0} จะแทนที่ระยะนี้ ({1} - {2}m)',
     'btn.back': 'ย้อนกลับ',
-    'btn.close': 'ปิด'
+    'btn.close': 'ปิด',
+    'app.assumed_hits': 'สมมติจำนวนนัดที่ยิงโดนส่วน',
+    'app.assumed_none': 'ไม่กำหนด (สุ่มปกติ)',
+    'btn.reset': 'รีเซ็ต',
+    'app.decrease_assumed': 'ลดจำนวนนัดที่สมมติ',
+    'app.increase_assumed': 'เพิ่มจำนวนนัดที่สมมติ'
   },
   zh: {
     'alert.duplicate_damage': '错误：已存在具有相同伤害配置的方案！',
@@ -517,7 +532,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '将由 {0} 填补该射程',
     'table.delete_fill_hint_dist': '将由 {0} 填补 ({1} - {2}m)',
     'btn.back': '返回',
-    'btn.close': '关闭'
+    'btn.close': '关闭',
+    'app.assumed_hits': '预设命中部位次数',
+    'app.assumed_none': '不预设（随机）',
+    'btn.reset': '重置',
+    'app.decrease_assumed': '减少预设次数',
+    'app.increase_assumed': '增加预设次数'
   },
   ja: {
     'alert.duplicate_damage': 'エラー：同じダメージ設定のビルドが既に存在します！',
@@ -643,7 +663,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} がこの射程を埋めます',
     'table.delete_fill_hint_dist': '{0} がこの射程を埋めます ({1} - {2}m)',
     'btn.back': '戻る',
-    'btn.close': '閉じる'
+    'btn.close': '閉じる',
+    'app.assumed_hits': '指定部位の命中数（仮定）',
+    'app.assumed_none': '指定なし（ランダム）',
+    'btn.reset': 'リセット',
+    'app.decrease_assumed': '仮定ヒット数を減らす',
+    'app.increase_assumed': '仮定ヒット数を増やす'
   },
   ko: {
     'alert.duplicate_damage': '오류: 동일한 데미지 설정이 이미 존재합니다!',
@@ -769,7 +794,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0}이(가) 이 구간을 채웁니다',
     'table.delete_fill_hint_dist': '{0}이(가) 이 구간을 채웁니다 ({1} - {2}m)',
     'btn.back': '뒤로',
-    'btn.close': '닫기'
+    'btn.close': '닫기',
+    'app.assumed_hits': '특정 부위 명중 횟수 가정',
+    'app.assumed_none': '가정 없음 (무작위)',
+    'btn.reset': '초기화',
+    'app.decrease_assumed': '가정 횟수 감소',
+    'app.increase_assumed': '가정 횟수 증가'
   },
   es: {
     'alert.duplicate_damage': 'Error: ¡Ya existe una configuración con exactamente los mismos valores de daño!',
@@ -895,7 +925,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} cubrirá este rango',
     'table.delete_fill_hint_dist': '{0} cubrirá este rango ({1} - {2}m)',
     'btn.back': 'Atrás',
-    'btn.close': 'Cerrar'
+    'btn.close': 'Cerrar',
+    'app.assumed_hits': 'Impactos supuestos por parte',
+    'app.assumed_none': 'Ninguno (Aleatorio)',
+    'btn.reset': 'Restablecer',
+    'app.decrease_assumed': 'Disminuir impactos supuestos',
+    'app.increase_assumed': 'Aumentar impactos supuestos'
   },
   pt: {
     'alert.duplicate_damage': 'Erro: Uma configuração com os mesmos valores de dano já existe!',
@@ -1021,7 +1056,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} preencherá esta faixa',
     'table.delete_fill_hint_dist': '{0} preencherá esta faixa ({1} - {2}m)',
     'btn.back': 'Voltar',
-    'btn.close': 'Fechar'
+    'btn.close': 'Fechar',
+    'app.assumed_hits': 'Acertos supostos na parte',
+    'app.assumed_none': 'Nenhum (Aleatório)',
+    'btn.reset': 'Redefinir',
+    'app.decrease_assumed': 'Diminuir acertos supostos',
+    'app.increase_assumed': 'Aumentar acertos supostos'
   },
   ms: {
     'alert.duplicate_damage': 'Ralat: Konfigurasi dengan kerosakan yang sama sudah wujud!',
@@ -1147,7 +1187,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} akan mengisi julat ini',
     'table.delete_fill_hint_dist': '{0} akan mengisi julat ini ({1} - {2}m)',
     'btn.back': 'Kembali',
-    'btn.close': 'Tutup'
+    'btn.close': 'Tutup',
+    'app.assumed_hits': 'Andaian Hentaman Bahagian',
+    'app.assumed_none': 'Tiada (Rawak)',
+    'btn.reset': 'Tetap Semula',
+    'app.decrease_assumed': 'Kurangkan hentaman andaian',
+    'app.increase_assumed': 'Tambah hentaman andaian'
   },
   id: {
     'alert.duplicate_damage': 'Kesalahan: Konfigurasi dengan kerusakan yang sama sudah ada!',
@@ -1273,7 +1318,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} akan mengisi rentang ini',
     'table.delete_fill_hint_dist': '{0} akan mengisi rentang ini ({1} - {2}m)',
     'btn.back': 'Kembali',
-    'btn.close': 'Tutup'
+    'btn.close': 'Tutup',
+    'app.assumed_hits': 'Asumsi Tembakan ke Bagian',
+    'app.assumed_none': 'Tidak ada (Acak)',
+    'btn.reset': 'Reset',
+    'app.decrease_assumed': 'Kurangi asumsi tembakan',
+    'app.increase_assumed': 'Tambah asumsi tembakan'
   },
   hi: {
     'alert.duplicate_damage': 'त्रुटि: समान डैमेज मानों वाला कॉन्फ़िगरेशन पहले से मौजूद है!',
@@ -1399,6 +1449,11 @@ export const translations: Record<Locale, Record<string, string>> = {
     'table.delete_fill_hint': '{0} इस रेंज को भरेगा',
     'table.delete_fill_hint_dist': '{0} इस रेंज को भरेगा ({1} - {2}m)',
     'btn.back': 'वापस',
-    'btn.close': 'बंद करें'
+    'btn.close': 'बंद करें',
+    'app.assumed_hits': 'अनुमानित अंग हिट संख्या',
+    'app.assumed_none': 'कोई नहीं (सामान्य)',
+    'btn.reset': 'रीसेट',
+    'app.decrease_assumed': 'अनुमानित हिट घटाएँ',
+    'app.increase_assumed': 'अनुमानित हिट बढ़ाएँ'
   }
 };

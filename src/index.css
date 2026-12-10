@@ -879,6 +879,118 @@ input[type="number"] {
   font-weight: 700;
 }
 
+.assumed-hits-card {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.assumed-hits-card.active {
+  border-color: var(--accent-color);
+  background-color: rgba(255, 152, 0, 0.08);
+}
+
+.assumed-hits-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.assumed-hits-header label {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-color);
+  opacity: 0.88;
+}
+
+.assumed-hits-reset-btn {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.assumed-hits-reset-btn:hover {
+  opacity: 1;
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.assumed-hits-controls {
+  display: flex;
+  align-items: stretch;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.assumed-part-select-wrap {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.assumed-hits-card .custom-select {
+  background-color: var(--input-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-color);
+  padding: 0.55rem 2.2rem 0.55rem 0.75rem !important;
+  font-family: inherit;
+  font-size: 1.02rem;
+  font-weight: 600;
+  border-radius: 4px;
+  outline: none;
+  cursor: pointer;
+}
+
+.assumed-hits-card .custom-select:focus {
+  border-color: var(--accent-color);
+}
+
+.assumed-hits-counter {
+  width: 146px;
+  flex-shrink: 0;
+}
+
+.assumed-hits-counter .counter-btn {
+  width: 40px;
+}
+
+.assumed-hits-card .counter-input {
+  flex: 1;
+  min-width: 0;
+  background-color: var(--input-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-color);
+  padding: 0.45rem 0.3rem;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+
+.assumed-hits-card .counter-input.has-missed {
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
+
+.assumed-comb-tag {
+  color: var(--accent-color);
+  font-weight: 700;
+}
+
 .ttk-chart-section {
   margin-top: 2.5rem;
 }
