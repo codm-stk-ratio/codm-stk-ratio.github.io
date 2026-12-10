@@ -255,6 +255,70 @@ export function calculateMaxSTK(
   return resolved.assumedShots + Math.ceil((resolved.remainingHealth - EPSILON) / minDmg);
 }
 
+function rankAndOrderCombinations(
+  combos: { comb: { dmg: number; count: number }[]; mapped: KillCombination }[],
+  uniqDamages: number[],
+  dmgProbSum: Map<number, number>,
+  totalProb: number
+): KillCombination[] {
+  if (combos.length <= 4) {
+    return combos.map(item => item.mapped);
+  }
+
+  const tierAtLeast = new Map<number, number>();
+  let runningProb = 0;
+  for (const d of uniqDamages) {
+    runningProb += totalProb > 0 ? (dmgProbSum.get(d) || 0) / totalProb : 1 / uniqDamages.length;
+    tierAtLeast.set(d, runningProb);
+  }
+
+  const maxShots = combos.reduce(
+    (max, item) => Math.max(max, item.comb.reduce((sum, c) => sum + c.count, 0)),
+    0
+  );
+  const logFact: number[] = [0];
+  for (let i = 1; i <= maxShots; i++) {
+    logFact[i] = logFact[i - 1] + Math.log(i);
+  }
+
+  const scored = combos.map((item, origIdx) => {
+    const rShots = item.comb.reduce((sum, c) => sum + c.count, 0);
+    let logProb = logFact[rShots] || 0;
+    let zeroProbShots = 0;
+
+    for (const c of item.comb) {
+      logProb -= logFact[c.count] || 0;
+      const p = tierAtLeast.get(c.dmg) ?? 0;
+      if (p <= 0) {
+        zeroProbShots += c.count;
+        logProb += c.count * Math.log(0.03);
+      } else {
+        logProb += c.count * Math.log(p);
+      }
+    }
+
+    const terms = item.comb.length;
+    const bucket = (terms <= 2 && zeroProbShots <= 1)
+      ? 0
+      : zeroProbShots === 0
+        ? 1
+        : zeroProbShots === 1
+          ? 2
+          : 3;
+
+    return { mapped: item.mapped, bucket, terms, logProb, origIdx };
+  });
+
+  scored.sort((a, b) =>
+    (a.bucket - b.bucket) ||
+    (a.terms - b.terms) ||
+    (b.logProb - a.logProb) ||
+    (a.origIdx - b.origIdx)
+  );
+
+  return scored.map(s => s.mapped);
+}
+
 export function calculateCombinations(
   health: number,
   bodyParts: BodyPartStats[],
@@ -264,11 +328,15 @@ export function calculateCombinations(
   const EPSILON = 1e-9;
   // Group by damage to reduce duplicates (e.g. if Stomach and Arms have same damage, treat as one)
   const dmgGroups = new Map<number, string[]>();
+  const dmgProbSum = new Map<number, number>();
+  let totalProb = 0;
   for (const part of bodyParts) {
     const dmg = part.damage;
     if (dmg <= 0) continue;
     if (!dmgGroups.has(dmg)) dmgGroups.set(dmg, []);
     dmgGroups.get(dmg)!.push(part.name);
+    dmgProbSum.set(dmg, (dmgProbSum.get(dmg) || 0) + Math.max(0, part.probability));
+    totalProb += Math.max(0, part.probability);
   }
 
   // Sort damages descending
@@ -295,10 +363,10 @@ export function calculateCombinations(
   const targetHealth = resolved.remainingHealth;
   const actualMaxShots = Math.ceil((targetHealth - EPSILON) / minDamage);
   const maxRemainingShots = Math.min(actualMaxShots, Math.max(1, maxCombinationShots - k));
-  const combinations: Record<number, KillCombination[]> = {};
+  const rawByStk: Record<number, { comb: { dmg: number; count: number }[]; mapped: KillCombination }[]> = {};
   
   let iterations = 0;
-  const MAX_ITERATIONS = 50000; // Fail-safe to prevent browser hang on low-end phones
+  const MAX_ITERATIONS = 60000; // Fail-safe to prevent browser hang on low-end phones
 
   const findCombs = (
     index: number,
@@ -338,7 +406,7 @@ export function calculateCombinations(
 
         if (isBoundary) {
           const totalCount = k + currentCount;
-          if (!combinations[totalCount]) combinations[totalCount] = [];
+          if (!rawByStk[totalCount]) rawByStk[totalCount] = [];
 
           const mappedParts: KillCombinationPart[] = [
             ...resolved.assumedParts,
@@ -349,9 +417,12 @@ export function calculateCombinations(
             })),
           ];
 
-          combinations[totalCount].push({
-            shots: totalCount,
-            parts: mappedParts,
+          rawByStk[totalCount].push({
+            comb: currentCombination.map(c => ({ ...c })),
+            mapped: {
+              shots: totalCount,
+              parts: mappedParts,
+            },
           });
         }
       }
@@ -361,10 +432,18 @@ export function calculateCombinations(
     if (index >= uniqueDamages.length || currentCount >= maxRemainingShots) return;
 
     const dmg = uniqueDamages[index];
-    // Max times we could potentially pick this damage
-    const maxPicks = Math.ceil((targetHealth - currentSum) / dmg);
+    if (currentSum + (maxRemainingShots - currentCount) * dmg < targetHealth - EPSILON) return;
+
+    const maxPicks = Math.min(
+      maxRemainingShots - currentCount,
+      Math.max(1, Math.ceil((targetHealth - currentSum - EPSILON) / dmg))
+    );
+    const nextMaxDmg = index + 1 < uniqueDamages.length ? uniqueDamages[index + 1] : 0;
 
     for (let count = maxPicks; count >= 0; count--) {
+      const remShots = maxRemainingShots - (currentCount + count);
+      if (currentSum + count * dmg + remShots * nextMaxDmg < targetHealth - EPSILON) break;
+
       if (count > 0) {
         currentCombination.push({ dmg, count });
       }
@@ -378,6 +457,12 @@ export function calculateCombinations(
   };
 
   findCombs(0, 0, 0, []);
+
+  const combinations: Record<number, KillCombination[]> = {};
+  for (const stkKey of Object.keys(rawByStk)) {
+    const stk = Number(stkKey);
+    combinations[stk] = rankAndOrderCombinations(rawByStk[stk], uniqueDamages, dmgProbSum, totalProb);
+  }
 
   return combinations;
 }

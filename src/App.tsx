@@ -36,6 +36,36 @@ function getChartYScale(allYVals: number[], hasValidTiming: boolean, padT: numbe
   return { uniqueYVals, getY };
 }
 
+function getProbTierColor(cumulProb: number): string {
+  if (cumulProb >= 99.99) return '#00e5ff'; // Cyan: 100%
+  if (cumulProb >= 70) return '#00e676';    // Green: >= 70%
+  if (cumulProb >= 50) return '#ffd600';    // Yellow: >= 50%
+  if (cumulProb >= 20) return '#ff9100';    // Orange: >= 20%
+  return '#ff4d4d';                         // Red: < 20%
+}
+
+function formatChartPercent(cumulProb: number): string {
+  if (cumulProb >= 99.99) return '100%';
+  let rounded = parseFloat(Math.max(0, cumulProb).toFixed(1));
+  // Never round up to 100% or across a color tier boundary when strictly below that tier
+  const thresholds = [
+    { limit: 99.99, cap: 99.9 },
+    { limit: 70, cap: 69.9 },
+    { limit: 50, cap: 49.9 },
+    { limit: 20, cap: 19.9 },
+  ];
+  for (const { limit, cap } of thresholds) {
+    if (cumulProb < limit && rounded >= Math.ceil(limit)) {
+      rounded = cap;
+      break;
+    }
+  }
+  if (cumulProb > 0 && rounded === 0) {
+    rounded = 0.1;
+  }
+  return `${rounded}%`;
+}
+
 const GAME_MODES = [
   { id: 'mp', name: 'app.mp_100', defaultHp: 100 },
   { id: 'br', name: 'app.br_300', defaultHp: 300 },
@@ -224,6 +254,7 @@ function App() {
   const [assumedRows, setAssumedRows] = useState<{ uid: number; anchorPartId: PartId; count: number }[]>([]);
   const nextAssumedRowIdRef = useRef<number>(1);
   const [assumedCountDraft, setAssumedCountDraft] = useState<{ uid: number; value: string } | null>(null);
+  const [expandedCombStks, setExpandedCombStks] = useState<Record<number, boolean>>({});
 
   // --- Theme State ---
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -657,6 +688,7 @@ function App() {
     setSelectedRangeIndex(0);
     setAssumedRows([]);
     setAssumedCountDraft(null);
+    setExpandedCombStks({});
   };
 
   const handleProcessImageFile = async (file: File | Blob) => {
@@ -1176,14 +1208,6 @@ function App() {
     ? Math.round((60000 * bcNum) / ((bcNum - 1) * fiNum + bdNum))
     : null;
 
-  const getProbTierColor = (cumulProb: number): string => {
-    if (cumulProb >= 99.99) return '#00e5ff'; // Cyan: 100%
-    if (cumulProb >= 70) return '#00e676';    // Green: >= 70%
-    if (cumulProb >= 50) return '#ffd600';    // Yellow: >= 50%
-    if (cumulProb >= 20) return '#ff9100';    // Orange: >= 20%
-    return '#ff4d4d';                         // Red: < 20%
-  };
-
   const rangeChartData = useMemo(() => {
     const sourceRanges: ExtractedRange[] =
       extractedRanges.length > 0
@@ -1469,7 +1493,7 @@ function App() {
 
         col.levels.forEach(lvl => {
           const py = getY(lvl.yVal);
-          const pctStr = `${parseFloat(lvl.cumulProb.toFixed(1))}%`;
+          const pctStr = formatChartPercent(lvl.cumulProb);
           const baseLabel = hasValidTiming
             ? `${lvl.yVal}ms`
             : `${lvl.yVal}${t('table.shots_suffix')}`;
@@ -2321,6 +2345,11 @@ function App() {
                     const combs = combinations[stk];
                     if (combs.length === 0) return null;
 
+                    const isLongList = combs.length > 4;
+                    const isExpanded = Boolean(expandedCombStks[stk]);
+                    const visibleCombs = (isLongList && !isExpanded) ? combs.slice(0, 3) : combs;
+                    const hiddenCount = combs.length - visibleCombs.length;
+
                     return (
                       <div key={stk} style={{ marginBottom: '1.5rem', backgroundColor: 'var(--card-bg)', padding: '1rem', borderRadius: '4px', border: '1px solid var(--border-color)' }}>
                         <h3 style={{ color: 'var(--accent-color)', margin: '0 0 1rem 0' }}>
@@ -2330,25 +2359,40 @@ function App() {
                         {stk === maxSTK ? (
                           <p>{t('prob.consistent', totalStk)}</p>
                         ) : (
-                          <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: '1.6' }}>
-                            {combs.map((comb, idx) => (
-                              <li key={idx}>
-                                {comb.parts.map((p, pIdx) => (
-                                  <React.Fragment key={pIdx}>
-                                    {pIdx > 0 && ' + '}
-                                    {p.assumed ? (
-                                      <span className="assumed-comb-tag">
-                                        {p.count}x {translatePartNames(p.name)} ({p.damage})
-                                      </span>
-                                    ) : (
-                                      `${p.count}x ${translatePartNames(p.name)} (${p.damage})`
-                                    )}
-                                  </React.Fragment>
-                                ))}
-                                {missedShots > 0 && ` + ${missedShots}x ${t('part.miss')} (0)`}
-                              </li>
-                            ))}
-                          </ul>
+                          <>
+                            <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: '1.6' }}>
+                              {visibleCombs.map((comb, idx) => (
+                                <li key={idx}>
+                                  {comb.parts.map((p, pIdx) => (
+                                    <React.Fragment key={pIdx}>
+                                      {pIdx > 0 && ' + '}
+                                      {p.assumed ? (
+                                        <span className="assumed-comb-tag">
+                                          {p.count}x {translatePartNames(p.name)} ({p.damage})
+                                        </span>
+                                      ) : (
+                                        `${p.count}x ${translatePartNames(p.name)} (${p.damage})`
+                                      )}
+                                    </React.Fragment>
+                                  ))}
+                                  {missedShots > 0 && ` + ${missedShots}x ${t('part.miss')} (0)`}
+                                </li>
+                              ))}
+                            </ul>
+                            {isLongList && (
+                              <button
+                                type="button"
+                                className="comb-toggle-btn"
+                                onClick={() =>
+                                  setExpandedCombStks(prev => ({ ...prev, [stk]: !isExpanded }))
+                                }
+                              >
+                                {isExpanded
+                                  ? t('btn.show_less_combs')
+                                  : t('btn.show_more_combs', hiddenCount)}
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     );
@@ -2719,7 +2763,7 @@ function App() {
 
                           return col.levels.map((lvl, li) => {
                             const py = getY(lvl.yVal);
-                            const pctStr = `${parseFloat(lvl.cumulProb.toFixed(1))}%`;
+                            const pctStr = formatChartPercent(lvl.cumulProb);
                             const baseLabel = hasValidTiming
                               ? `${lvl.yVal}ms`
                               : `${lvl.yVal}${t('table.shots_suffix')}`;

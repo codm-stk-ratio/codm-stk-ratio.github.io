@@ -1054,6 +1054,25 @@ input[type="number"] {
   font-weight: 700;
 }
 
+.comb-toggle-btn {
+  margin-top: 0.55rem;
+  padding: 0.25rem 0.65rem;
+  background: transparent;
+  border: 1px dashed var(--border-color);
+  border-radius: 4px;
+  color: var(--accent-color);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.comb-toggle-btn:hover {
+  border-color: var(--accent-color);
+  background-color: rgba(255, 152, 0, 0.08);
+}
+
 .ttk-chart-section {
   margin-top: 2.5rem;
 }

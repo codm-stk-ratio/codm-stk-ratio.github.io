@@ -144,6 +144,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ Add Option',
     'app.remove_assumed': 'Remove assumed part',
     'btn.reset': 'Reset',
+    'btn.show_more_combs': '+ Show {0} more',
+    'btn.show_less_combs': 'Show less',
     'app.decrease_assumed': 'Decrease assumed hits',
     'app.increase_assumed': 'Increase assumed hits'
   },
@@ -276,6 +278,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ Thêm lựa chọn',
     'app.remove_assumed': 'Bỏ bộ phận giả định',
     'btn.reset': 'Đặt lại',
+    'btn.show_more_combs': '+ Xem thêm {0} tổ hợp',
+    'btn.show_less_combs': 'Thu gọn',
     'app.decrease_assumed': 'Giảm số lần giả định',
     'app.increase_assumed': 'Tăng số lần giả định'
   },
@@ -408,6 +412,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ เพิ่มตัวเลือก',
     'app.remove_assumed': 'ลบส่วนที่สมมติ',
     'btn.reset': 'รีเซ็ต',
+    'btn.show_more_combs': '+ แสดงเพิ่มอีก {0} รูปแบบ',
+    'btn.show_less_combs': 'ย่อลง',
     'app.decrease_assumed': 'ลดจำนวนนัดที่สมมติ',
     'app.increase_assumed': 'เพิ่มจำนวนนัดที่สมมติ'
   },
@@ -540,6 +546,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ 添加选项',
     'app.remove_assumed': '移除预设部位',
     'btn.reset': '重置',
+    'btn.show_more_combs': '+ 展开其余 {0} 种组合',
+    'btn.show_less_combs': '收起',
     'app.decrease_assumed': '减少预设次数',
     'app.increase_assumed': '增加预设次数'
   },
@@ -672,6 +680,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ 選択肢を追加',
     'app.remove_assumed': '仮定部位を削除',
     'btn.reset': 'リセット',
+    'btn.show_more_combs': '+ 他 {0} 件を表示',
+    'btn.show_less_combs': '折りたたむ',
     'app.decrease_assumed': '仮定ヒット数を減らす',
     'app.increase_assumed': '仮定ヒット数を増やす'
   },
@@ -804,6 +814,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ 선택 항목 추가',
     'app.remove_assumed': '가정 부위 제거',
     'btn.reset': '초기화',
+    'btn.show_more_combs': '+ {0}개 조합 더 보기',
+    'btn.show_less_combs': '접기',
     'app.decrease_assumed': '가정 횟수 감소',
     'app.increase_assumed': '가정 횟수 증가'
   },
@@ -936,6 +948,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ Añadir opción',
     'app.remove_assumed': 'Quitar parte supuesta',
     'btn.reset': 'Restablecer',
+    'btn.show_more_combs': '+ Mostrar {0} más',
+    'btn.show_less_combs': 'Mostrar menos',
     'app.decrease_assumed': 'Disminuir impactos supuestos',
     'app.increase_assumed': 'Aumentar impactos supuestos'
   },
@@ -1068,6 +1082,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ Adicionar opção',
     'app.remove_assumed': 'Remover parte suposta',
     'btn.reset': 'Redefinir',
+    'btn.show_more_combs': '+ Mostrar mais {0}',
+    'btn.show_less_combs': 'Mostrar menos',
     'app.decrease_assumed': 'Diminuir acertos supostos',
     'app.increase_assumed': 'Aumentar acertos supostos'
   },
@@ -1200,6 +1216,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ Tambah pilihan',
     'app.remove_assumed': 'Buang bahagian andaian',
     'btn.reset': 'Tetap Semula',
+    'btn.show_more_combs': '+ Tunjuk {0} lagi',
+    'btn.show_less_combs': 'Tunjuk sedikit',
     'app.decrease_assumed': 'Kurangkan hentaman andaian',
     'app.increase_assumed': 'Tambah hentaman andaian'
   },
@@ -1332,6 +1350,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ Tambah pilihan',
     'app.remove_assumed': 'Hapus bagian asumsi',
     'btn.reset': 'Reset',
+    'btn.show_more_combs': '+ Tampilkan {0} lainnya',
+    'btn.show_less_combs': 'Tampilkan lebih sedikit',
     'app.decrease_assumed': 'Kurangi asumsi tembakan',
     'app.increase_assumed': 'Tambah asumsi tembakan'
   },
@@ -1464,6 +1484,8 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.add_assumed': '+ विकल्प जोड़ें',
     'app.remove_assumed': 'अनुमानित भाग हटाएँ',
     'btn.reset': 'रीसेट',
+    'btn.show_more_combs': '+ {0} और दिखाएँ',
+    'btn.show_less_combs': 'कम दिखाएँ',
     'app.decrease_assumed': 'अनुमानित हिट घटाएँ',
     'app.increase_assumed': 'अनुमानित हिट बढ़ाएँ'
   }
