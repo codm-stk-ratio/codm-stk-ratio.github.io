@@ -115,7 +115,7 @@ const CustomDialog = ({ config, onClose, t }: { config: DialogConfig, onClose: (
               {t('btn.cancel')}
             </button>
           )}
-          <button className="btn" onClick={handleConfirm} style={{ minWidth: '80px' }}>
+          <button className="btn" autoFocus={config.type === 'alert'} onClick={handleConfirm} style={{ minWidth: '80px' }}>
             {t('btn.ok')}
           </button>
         </div>
@@ -332,6 +332,9 @@ function App() {
   });
   const [botUndoSnapshot, setBotUndoSnapshot] = useState<TableEditState | null>(null);
   const [botFlash, setBotFlash] = useState<boolean>(false);
+  const [botInputFocused, setBotInputFocused] = useState<boolean>(false);
+  const botApiKeyInputRef = useRef<HTMLInputElement>(null);
+  const botEndpointInputRef = useRef<HTMLInputElement>(null);
 
   // --- Manual Damage Table Editing State ---
   const [hoveredColIdx, setHoveredColIdx] = useState<number | null>(null);
@@ -386,6 +389,38 @@ function App() {
   const currentProviderConfig = API_PROVIDERS[botProvider] || API_PROVIDERS.gemini;
   const currentBotModel = botModels[botProvider] || '';
   const currentBotEndpoint = botEndpoints[botProvider] || '';
+  const missingBotApiReason: 'no_endpoint' | 'no_key' | null =
+    currentProviderConfig.id === 'custom'
+      ? (!currentBotEndpoint.trim() ? 'no_endpoint' : null)
+      : (currentProviderConfig.requiresKey && !botApiKey.trim() && !currentBotEndpoint.trim()
+        ? 'no_key'
+        : null);
+  const showBotMissingApiWarning =
+    missingBotApiReason !== null && (botInput.length > 0 || botInputFocused);
+
+  const focusMissingApiInput = (reason: 'no_endpoint' | 'no_key' = missingBotApiReason || 'no_key') => {
+    setBotSettingsOpen(true);
+    window.setTimeout(() => {
+      if (reason === 'no_endpoint') {
+        botEndpointInputRef.current?.focus();
+      } else {
+        botApiKeyInputRef.current?.focus();
+      }
+    }, 0);
+  };
+
+  const notifyMissingBotApi = (reason: 'no_endpoint' | 'no_key') => {
+    const message = reason === 'no_endpoint' ? t('bot.err_no_endpoint') : t('bot.err_no_key');
+    setBotSettingsOpen(true);
+    setBotError(message);
+    setDialogConfig({
+      isOpen: true,
+      type: 'alert',
+      message,
+      onConfirm: () => focusMissingApiInput(reason),
+      onCancel: () => focusMissingApiInput(reason),
+    });
+  };
 
   const handleBotApiKeyChange = (val: string) => {
     setBotApiKey(val);
@@ -399,14 +434,8 @@ function App() {
   const handleBotSubmit = async () => {
     const instruction = botInput.trim();
     if (!instruction || botLoading) return;
-    if (currentProviderConfig.id === 'custom' && !currentBotEndpoint.trim()) {
-      setBotSettingsOpen(true);
-      setBotError(t('bot.err_no_endpoint'));
-      return;
-    }
-    if (currentProviderConfig.requiresKey && !botApiKey.trim() && !currentBotEndpoint.trim()) {
-      setBotSettingsOpen(true);
-      setBotError(t('bot.err_no_key'));
+    if (missingBotApiReason) {
+      notifyMissingBotApi(missingBotApiReason);
       return;
     }
 
@@ -440,11 +469,9 @@ function App() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg === 'NO_KEY') {
-        setBotSettingsOpen(true);
-        setBotError(t('bot.err_no_key'));
+        notifyMissingBotApi('no_key');
       } else if (msg === 'NO_ENDPOINT') {
-        setBotSettingsOpen(true);
-        setBotError(t('bot.err_no_endpoint'));
+        notifyMissingBotApi('no_endpoint');
       } else if (msg === 'CORS_OR_NETWORK') {
         setBotSettingsOpen(true);
         setBotError(t('bot.err_cors'));
@@ -2016,9 +2043,15 @@ function App() {
                     const combs = combinations[stk];
                     if (combs.length === 0) return null;
 
+                    const translatePartToken = (token: string) =>
+                      t('part.' + token.toLowerCase().replace(/\s+/g, '_'));
+
                     const translatePartNames = (name: string) => {
                       if (name === 'ANY_PART') return t('part.any_part');
-                      return name.split('/').map(n => t('part.' + n.toLowerCase().replace(' ', '_'))).join('/');
+                      if (name.startsWith('EXCEPT:')) {
+                        return t('part.except', translatePartToken(name.slice('EXCEPT:'.length)));
+                      }
+                      return name.split('/').map(translatePartToken).join('/');
                     };
 
                     return (
@@ -2873,8 +2906,9 @@ function App() {
                   {t('bot.api_key')}
                 </label>
                 <input
+                  ref={botApiKeyInputRef}
                   type="password"
-                  className="table-bot-setting-input"
+                  className={`table-bot-setting-input ${missingBotApiReason === 'no_key' && (showBotMissingApiWarning || botError) ? 'missing' : ''}`}
                   value={botApiKey}
                   onChange={(e) => handleBotApiKeyChange(e.target.value)}
                   placeholder={t('bot.api_key_placeholder')}
@@ -2900,8 +2934,9 @@ function App() {
                   {t('bot.endpoint_url')}
                 </label>
                 <input
+                  ref={botEndpointInputRef}
                   type="url"
-                  className="table-bot-setting-input"
+                  className={`table-bot-setting-input ${missingBotApiReason === 'no_endpoint' && (showBotMissingApiWarning || botError) ? 'missing' : ''}`}
                   value={currentBotEndpoint}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -2923,6 +2958,8 @@ function App() {
                 rows={2}
                 className="table-bot-textarea"
                 value={botInput}
+                onFocus={() => setBotInputFocused(true)}
+                onBlur={() => setBotInputFocused(false)}
                 onChange={(e) => setBotInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -2950,8 +2987,34 @@ function App() {
               </button>
             </div>
 
-            {botError && (
-              <div className="table-bot-error">{botError}</div>
+            {showBotMissingApiWarning && (
+              <div className="table-bot-warning" role="alert">
+                <svg className="table-bot-warning-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                  <line x1="12" y1="9" x2="12" y2="13"></line>
+                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+                <div className="table-bot-warning-body">
+                  <div className="table-bot-warning-title">{t('bot.warn_no_api_title')}</div>
+                  <div className="table-bot-warning-text">
+                    {missingBotApiReason === 'no_endpoint'
+                      ? t('bot.warn_no_endpoint_typing')
+                      : t('bot.warn_no_key_typing')}
+                  </div>
+                  <button
+                    type="button"
+                    className="table-bot-warning-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => focusMissingApiInput()}
+                  >
+                    {t('bot.action_enter_api')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {botError && !showBotMissingApiWarning && (
+              <div className="table-bot-error" role="alert">{botError}</div>
             )}
           </div>
         ) : (

@@ -1250,6 +1250,11 @@ input[type="number"] {
   border-color: var(--accent-color);
 }
 
+.table-bot-setting-input.missing {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+
 .table-bot-input-row {
   display: flex;
   align-items: stretch;
@@ -1312,6 +1317,66 @@ input[type="number"] {
   to {
     transform: rotate(360deg);
   }
+}
+
+.table-bot-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  background-color: rgba(245, 158, 11, 0.12);
+  color: #ffd54f;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+[data-theme="light"] .table-bot-warning {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #92400e;
+}
+
+.table-bot-warning-icon {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+  color: #f59e0b;
+}
+
+.table-bot-warning-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.table-bot-warning-title {
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.table-bot-warning-text {
+  word-break: break-word;
+  opacity: 0.94;
+}
+
+.table-bot-warning-btn {
+  margin-top: 0.1rem;
+  padding: 0.24rem 0.55rem;
+  border-radius: 4px;
+  border: 1px solid rgba(245, 158, 11, 0.7);
+  background-color: rgba(245, 158, 11, 0.2);
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.table-bot-warning-btn:hover {
+  background-color: rgba(245, 158, 11, 0.34);
 }
 
 .table-bot-error {

@@ -74,24 +74,64 @@ export function calculateKillProbabilities(
   return results;
 }
 
-function getLabelForDamage(reqDmg: number, uniqueDamages: number[], dmgGroups: Map<number, string[]>, totalPartsCount: number): string {
-  let applicableParts: string[] = [];
-  
-  for (const dmg of uniqueDamages) {
-    if (dmg >= reqDmg) {
-      applicableParts.push(...dmgGroups.get(dmg)!);
+const CANONICAL_PART_ORDER = ['HEAD', 'CHEST', 'STOMACH', 'UPPER ARM', 'LOWER ARM', 'LEG'];
+
+function collapseBodyPartNames(partSet: Set<string>): string[] {
+  const result: string[] = [];
+  const hasUpperArm = partSet.has('UPPER ARM');
+  const hasLowerArm = partSet.has('LOWER ARM');
+
+  for (const part of CANONICAL_PART_ORDER) {
+    if (part === 'UPPER ARM' || part === 'LOWER ARM') {
+      if (hasUpperArm && hasLowerArm) {
+        if (part === 'UPPER ARM') result.push('ARM');
+        continue;
+      }
+    }
+    if (partSet.has(part)) {
+      result.push(part);
     }
   }
 
-  applicableParts = Array.from(new Set(applicableParts));
-  
-  if (applicableParts.length === totalPartsCount) {
+  for (const part of partSet) {
+    if (!CANONICAL_PART_ORDER.includes(part)) {
+      result.push(part);
+    }
+  }
+
+  return result;
+}
+
+function getLabelForDamage(
+  reqDmg: number,
+  uniqueDamages: number[],
+  dmgGroups: Map<number, string[]>,
+  allActivePartNames: string[]
+): string {
+  const applicableSet = new Set<string>();
+
+  for (const dmg of uniqueDamages) {
+    if (dmg >= reqDmg) {
+      for (const name of dmgGroups.get(dmg)!) {
+        applicableSet.add(name);
+      }
+    }
+  }
+
+  if (applicableSet.size === allActivePartNames.length) {
     return 'ANY_PART';
   }
-  
 
+  const collapsedApplicable = collapseBodyPartNames(applicableSet);
+  const excludedSet = new Set(allActivePartNames.filter((name) => !applicableSet.has(name)));
+  const collapsedExcluded = collapseBodyPartNames(excludedSet);
 
-  return applicableParts.join('/');
+  // Use concise exclusion when omitting a single body group is shorter than listing 3+ parts
+  if (collapsedExcluded.length === 1 && collapsedApplicable.length >= 3) {
+    return `EXCEPT:${collapsedExcluded[0]}`;
+  }
+
+  return collapsedApplicable.join('/');
 }
 
 export function calculateCombinations(health: number, bodyParts: BodyPartStats[], maxCombinationShots: number = 20): Record<number, KillCombination[]> {
@@ -118,7 +158,9 @@ export function calculateCombinations(health: number, bodyParts: BodyPartStats[]
   let iterations = 0;
   const MAX_ITERATIONS = 50000; // Fail-safe to prevent browser hang on low-end phones
 
-  const totalPartsCount = bodyParts.filter(p => p.damage > 0).length;
+  const allActivePartNames = Array.from(
+    new Set(bodyParts.filter(p => p.damage > 0).map(p => p.name))
+  );
 
   const findCombs = (
     index: number,
@@ -164,7 +206,7 @@ export function calculateCombinations(health: number, bodyParts: BodyPartStats[]
             parts: currentCombination.map(c => ({
               damage: c.dmg,
               count: c.count,
-              name: getLabelForDamage(c.dmg, uniqueDamages, dmgGroups, totalPartsCount)
+              name: getLabelForDamage(c.dmg, uniqueDamages, dmgGroups, allActivePartNames)
             }))
           });
         }
