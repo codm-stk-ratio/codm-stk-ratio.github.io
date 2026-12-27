@@ -237,22 +237,41 @@ function resolveAssumedShots(
   };
 }
 
-export function calculateMaxSTK(
+function calculateExtremeSTK(
   health: number,
   bodyParts: BodyPartStats[],
-  assumedHits: AssumedHitInput[] = []
+  assumedHits: AssumedHitInput[],
+  bound: 'min' | 'max'
 ): number {
   const EPSILON = 1e-9;
   const activeParts = bodyParts.filter(p => p.damage > 0);
   if (activeParts.length === 0) return 0;
-  const minDmg = Math.min(...activeParts.map(p => p.damage));
+  const refDmg = bound === 'min'
+    ? Math.max(...activeParts.map(p => p.damage))
+    : Math.min(...activeParts.map(p => p.damage));
   const allActivePartNames = Array.from(new Set(activeParts.map(p => p.name)));
 
   const resolved = resolveAssumedShots(health, assumedHits, allActivePartNames);
   if (resolved.killedEarly) {
     return resolved.assumedShots;
   }
-  return resolved.assumedShots + Math.ceil((resolved.remainingHealth - EPSILON) / minDmg);
+  return resolved.assumedShots + Math.ceil((resolved.remainingHealth - EPSILON) / refDmg);
+}
+
+export function calculateMinSTK(
+  health: number,
+  bodyParts: BodyPartStats[],
+  assumedHits: AssumedHitInput[] = []
+): number {
+  return calculateExtremeSTK(health, bodyParts, assumedHits, 'min');
+}
+
+export function calculateMaxSTK(
+  health: number,
+  bodyParts: BodyPartStats[],
+  assumedHits: AssumedHitInput[] = []
+): number {
+  return calculateExtremeSTK(health, bodyParts, assumedHits, 'max');
 }
 
 function rankAndOrderCombinations(

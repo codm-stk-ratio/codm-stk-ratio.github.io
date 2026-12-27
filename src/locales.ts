@@ -147,7 +147,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ Show {0} more',
     'btn.show_less_combs': 'Show less',
     'app.decrease_assumed': 'Decrease assumed hits',
-    'app.increase_assumed': 'Increase assumed hits'
+    'app.increase_assumed': 'Increase assumed hits',
+    'app.mag_size': 'Magazine Size',
+    'app.kpm_label': 'KPM (Kills / Mag)',
+    'app.kpm_stk_range': '(based on {0}–{1} STK)',
+    'app.kpm_stk_single': '(based on {0} STK)',
+    'app.mag_dump_time': 'Mag Dump Time',
+    'app.rounds_unit': 'rounds'
   },
   vi: {
     'alert.duplicate_damage': 'Lỗi: Một cấu hình với các chỉ số sát thương y hệt đã được lưu trước đó!',
@@ -281,7 +287,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ Xem thêm {0} tổ hợp',
     'btn.show_less_combs': 'Thu gọn',
     'app.decrease_assumed': 'Giảm số lần giả định',
-    'app.increase_assumed': 'Tăng số lần giả định'
+    'app.increase_assumed': 'Tăng số lần giả định',
+    'app.mag_size': 'Số Lượng Đạn',
+    'app.kpm_label': 'KPM (Số Mạng / Băng)',
+    'app.kpm_stk_range': '(theo {0}–{1} STK)',
+    'app.kpm_stk_single': '(theo {0} STK)',
+    'app.mag_dump_time': 'Thời Gian Xả Hết Đạn',
+    'app.rounds_unit': 'viên'
   },
   th: {
     'alert.duplicate_damage': 'ข้อผิดพลาด: มีการตั้งค่าความเสียหายนี้อยู่แล้ว!',
@@ -415,7 +427,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ แสดงเพิ่มอีก {0} รูปแบบ',
     'btn.show_less_combs': 'ย่อลง',
     'app.decrease_assumed': 'ลดจำนวนนัดที่สมมติ',
-    'app.increase_assumed': 'เพิ่มจำนวนนัดที่สมมติ'
+    'app.increase_assumed': 'เพิ่มจำนวนนัดที่สมมติ',
+    'app.mag_size': 'จำนวนกระสุน',
+    'app.kpm_label': 'KPM (สังหาร / แม็ก)',
+    'app.kpm_stk_range': '(จาก {0}–{1} STK)',
+    'app.kpm_stk_single': '(จาก {0} STK)',
+    'app.mag_dump_time': 'เวลายิงหมดแม็ก',
+    'app.rounds_unit': 'นัด'
   },
   zh: {
     'alert.duplicate_damage': '错误：已存在具有相同伤害配置的方案！',
@@ -549,7 +567,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ 展开其余 {0} 种组合',
     'btn.show_less_combs': '收起',
     'app.decrease_assumed': '减少预设次数',
-    'app.increase_assumed': '增加预设次数'
+    'app.increase_assumed': '增加预设次数',
+    'app.mag_size': '弹匣容量',
+    'app.kpm_label': 'KPM (单匣击杀数)',
+    'app.kpm_stk_range': '(按 {0}–{1} 枪击杀)',
+    'app.kpm_stk_single': '(按 {0} 枪击杀)',
+    'app.mag_dump_time': '清空弹匣时间',
+    'app.rounds_unit': '发'
   },
   ja: {
     'alert.duplicate_damage': 'エラー：同じダメージ設定のビルドが既に存在します！',
@@ -683,7 +707,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ 他 {0} 件を表示',
     'btn.show_less_combs': '折りたたむ',
     'app.decrease_assumed': '仮定ヒット数を減らす',
-    'app.increase_assumed': '仮定ヒット数を増やす'
+    'app.increase_assumed': '仮定ヒット数を増やす',
+    'app.mag_size': 'マガジン弾数',
+    'app.kpm_label': 'KPM (1マガジン撃破数)',
+    'app.kpm_stk_range': '({0}–{1}発キル基準)',
+    'app.kpm_stk_single': '({0}発キル基準)',
+    'app.mag_dump_time': '全弾撃ち切り時間',
+    'app.rounds_unit': '発'
   },
   ko: {
     'alert.duplicate_damage': '오류: 동일한 데미지 설정이 이미 존재합니다!',
@@ -817,7 +847,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ {0}개 조합 더 보기',
     'btn.show_less_combs': '접기',
     'app.decrease_assumed': '가정 횟수 감소',
-    'app.increase_assumed': '가정 횟수 증가'
+    'app.increase_assumed': '가정 횟수 증가',
+    'app.mag_size': '탄창 용량',
+    'app.kpm_label': 'KPM (탄창당 처치)',
+    'app.kpm_stk_range': '({0}–{1}발 기준)',
+    'app.kpm_stk_single': '({0}발 기준)',
+    'app.mag_dump_time': '전탄 사격 시간',
+    'app.rounds_unit': '발'
   },
   es: {
     'alert.duplicate_damage': 'Error: ¡Ya existe una configuración con exactamente los mismos valores de daño!',
@@ -951,7 +987,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ Mostrar {0} más',
     'btn.show_less_combs': 'Mostrar menos',
     'app.decrease_assumed': 'Disminuir impactos supuestos',
-    'app.increase_assumed': 'Aumentar impactos supuestos'
+    'app.increase_assumed': 'Aumentar impactos supuestos',
+    'app.mag_size': 'Capacidad del Cargador',
+    'app.kpm_label': 'KPM (Bajas / Cargador)',
+    'app.kpm_stk_range': '(según {0}–{1} STK)',
+    'app.kpm_stk_single': '(según {0} STK)',
+    'app.mag_dump_time': 'Tiempo de Vaciado',
+    'app.rounds_unit': 'balas'
   },
   pt: {
     'alert.duplicate_damage': 'Erro: Uma configuração com os mesmos valores de dano já existe!',
@@ -1085,7 +1127,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ Mostrar mais {0}',
     'btn.show_less_combs': 'Mostrar menos',
     'app.decrease_assumed': 'Diminuir acertos supostos',
-    'app.increase_assumed': 'Aumentar acertos supostos'
+    'app.increase_assumed': 'Aumentar acertos supostos',
+    'app.mag_size': 'Capacidade do Carregador',
+    'app.kpm_label': 'KPM (Abates / Carregador)',
+    'app.kpm_stk_range': '(com {0}–{1} STK)',
+    'app.kpm_stk_single': '(com {0} STK)',
+    'app.mag_dump_time': 'Tempo para Esvaziar',
+    'app.rounds_unit': 'balas'
   },
   ms: {
     'alert.duplicate_damage': 'Ralat: Konfigurasi dengan kerosakan yang sama sudah wujud!',
@@ -1219,7 +1267,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ Tunjuk {0} lagi',
     'btn.show_less_combs': 'Tunjuk sedikit',
     'app.decrease_assumed': 'Kurangkan hentaman andaian',
-    'app.increase_assumed': 'Tambah hentaman andaian'
+    'app.increase_assumed': 'Tambah hentaman andaian',
+    'app.mag_size': 'Saiz Magazin',
+    'app.kpm_label': 'KPM (Bunuh / Mag)',
+    'app.kpm_stk_range': '(berdasarkan {0}–{1} STK)',
+    'app.kpm_stk_single': '(berdasarkan {0} STK)',
+    'app.mag_dump_time': 'Masa Habis Peluru',
+    'app.rounds_unit': 'butir'
   },
   id: {
     'alert.duplicate_damage': 'Kesalahan: Konfigurasi dengan kerusakan yang sama sudah ada!',
@@ -1353,7 +1407,13 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ Tampilkan {0} lainnya',
     'btn.show_less_combs': 'Tampilkan lebih sedikit',
     'app.decrease_assumed': 'Kurangi asumsi tembakan',
-    'app.increase_assumed': 'Tambah asumsi tembakan'
+    'app.increase_assumed': 'Tambah asumsi tembakan',
+    'app.mag_size': 'Kapasitas Peluru',
+    'app.kpm_label': 'KPM (Kill / Mag)',
+    'app.kpm_stk_range': '(berdasarkan {0}–{1} STK)',
+    'app.kpm_stk_single': '(berdasarkan {0} STK)',
+    'app.mag_dump_time': 'Waktu Habis Peluru',
+    'app.rounds_unit': 'peluru'
   },
   hi: {
     'alert.duplicate_damage': 'त्रुटि: समान डैमेज मानों वाला कॉन्फ़िगरेशन पहले से मौजूद है!',
@@ -1487,6 +1547,12 @@ export const translations: Record<Locale, Record<string, string>> = {
     'btn.show_more_combs': '+ {0} और दिखाएँ',
     'btn.show_less_combs': 'कम दिखाएँ',
     'app.decrease_assumed': 'अनुमानित हिट घटाएँ',
-    'app.increase_assumed': 'अनुमानित हिट बढ़ाएँ'
+    'app.increase_assumed': 'अनुमानित हिट बढ़ाएँ',
+    'app.mag_size': 'मैगज़ीन क्षमता',
+    'app.kpm_label': 'KPM (किल / मैग)',
+    'app.kpm_stk_range': '({0}–{1} STK के आधार पर)',
+    'app.kpm_stk_single': '({0} STK के आधार पर)',
+    'app.mag_dump_time': 'मैग खाली होने का समय',
+    'app.rounds_unit': 'गोलियाँ'
   }
 };

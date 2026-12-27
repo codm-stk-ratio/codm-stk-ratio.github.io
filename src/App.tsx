@@ -4,6 +4,7 @@ import type { PartId } from './components/CharacterModel';
 import {
   calculateKillProbabilities,
   calculateCombinations,
+  calculateMinSTK,
   calculateMaxSTK,
   formatPartSetLabel,
   type BodyPartStats,
@@ -338,6 +339,7 @@ type SavedBuild = {
   fireInterval?: string;
   burstDelay?: string;
   burstCount?: string;
+  magSize?: string;
   extractedRanges?: ExtractedRange[];
   selectedRangeIndex?: number;
 };
@@ -366,6 +368,9 @@ function App() {
     const saved = localStorage.getItem('currentMissedShots');
     const parsed = saved ? parseInt(saved, 10) : 0;
     return !isNaN(parsed) && parsed >= 0 ? parsed : 0;
+  });
+  const [magSize, setMagSize] = useState<string>(() => {
+    return localStorage.getItem('currentMagSize') || '';
   });
   
   const [damages, setDamages] = useState<Record<PartId, string>>(() => {
@@ -413,10 +418,11 @@ function App() {
     localStorage.setItem('currentBurstDelay', burstDelay);
     localStorage.setItem('currentBurstCount', burstCount);
     localStorage.setItem('currentMissedShots', missedShots.toString());
+    localStorage.setItem('currentMagSize', magSize);
     localStorage.setItem('currentDamages', JSON.stringify(damages));
     localStorage.setItem('currentExtractedRanges', JSON.stringify(extractedRanges));
     localStorage.setItem('currentSelectedRangeIndex', selectedRangeIndex.toString());
-  }, [health, mode, fireMode, fireInterval, burstDelay, burstCount, missedShots, damages, extractedRanges, selectedRangeIndex]);
+  }, [health, mode, fireMode, fireInterval, burstDelay, burstCount, missedShots, magSize, damages, extractedRanges, selectedRangeIndex]);
 
   const [activePart, setActivePart] = useState<PartId | null>(null);
   const [assumedRows, setAssumedRows] = useState<{ uid: number; anchorPartId: PartId; count: number }[]>([]);
@@ -736,7 +742,7 @@ function App() {
       const sameDamages = (Object.keys(damages) as PartId[]).every(key => 
         build.damages[key] === damages[key]
       );
-      if (!sameDamages || buildFireMode !== fireMode || (build.fireInterval || '') !== fireInterval) {
+      if (!sameDamages || buildFireMode !== fireMode || (build.fireInterval || '') !== fireInterval || (build.magSize || '') !== magSize) {
         return false;
       }
       if (fireMode === 'burst') {
@@ -774,6 +780,7 @@ function App() {
         fireInterval,
         burstDelay: fireMode === 'burst' ? burstDelay : '',
         burstCount: fireMode === 'burst' ? burstCount : '',
+        magSize,
         extractedRanges: extractedRanges.length > 0 ? extractedRanges.map(r => ({ ...r, damages: { ...r.damages } })) : undefined,
         selectedRangeIndex: extractedRanges.length > 0 ? selectedRangeIndex : undefined,
       }
@@ -789,6 +796,7 @@ function App() {
       fireInterval,
       burstDelay: fireMode === 'burst' ? burstDelay : '',
       burstCount: fireMode === 'burst' ? burstCount : '',
+      magSize,
       extractedRanges: extractedRanges.length > 0 ? extractedRanges.map(r => ({ ...r, damages: { ...r.damages } })) : undefined,
       selectedRangeIndex: extractedRanges.length > 0 ? selectedRangeIndex : undefined,
     } : b));
@@ -826,6 +834,7 @@ function App() {
     setFireInterval(build.fireInterval || '');
     setBurstDelay(build.burstDelay || '');
     setBurstCount(build.burstCount || '');
+    setMagSize(build.magSize || '');
     if (build.extractedRanges && build.extractedRanges.length > 0) {
       setExtractedRanges(build.extractedRanges.map(r => ({ ...r, damages: { ...r.damages } })));
       setSelectedRangeIndex(
@@ -852,6 +861,7 @@ function App() {
     setFireInterval('');
     setBurstDelay('');
     setBurstCount('');
+    setMagSize('');
     setExtractedRanges([]);
     setSelectedRangeIndex(0);
     setAssumedRows([]);
@@ -1323,12 +1333,12 @@ function App() {
     );
   };
 
-  const { probResults, combinations, maxSTK, isReady } = useMemo(() => {
+  const { probResults, combinations, minSTK, maxSTK, isReady } = useMemo(() => {
     // Check if any damage field is empty or 0
     const hasEmpty = bodyPartsList.some(p => damages[p.id] === '' || parseFloat(damages[p.id]) === 0);
     
     if (hasEmpty) {
-      return { probResults: [], combinations: {}, maxSTK: 0, isReady: false };
+      return { probResults: [], combinations: {}, minSTK: 0, maxSTK: 0, isReady: false };
     }
 
     const inputParts: BodyPartStats[] = bodyPartsList.map(p => ({
@@ -1351,9 +1361,10 @@ function App() {
       Math.max(20, totalAssumedCount + 20),
       assumedInputs
     );
+    const min = calculateMinSTK(health, inputParts, assumedInputs);
     const max = calculateMaxSTK(health, inputParts, assumedInputs);
 
-    return { probResults: probs, combinations: combs, maxSTK: max, isReady: true };
+    return { probResults: probs, combinations: combs, minSTK: min, maxSTK: max, isReady: true };
   }, [health, damages, mode, activeAssumedEntries, totalAssumedCount]);
 
   const fiNum = parseFloat(fireInterval);
@@ -1375,6 +1386,14 @@ function App() {
   };
 
   const formatTTK = (val: number) => parseFloat(val.toFixed(2));
+  const formatKPM = (val: number) => parseFloat(val.toFixed(2)).toString();
+  const formatMagDumpSeconds = (ms: number) => parseFloat((ms / 1000).toFixed(3)).toString();
+
+  const magNum = parseInt(magSize, 10);
+  const hasValidMag = magSize.trim() !== '' && !isNaN(magNum) && magNum > 0;
+  const minTotalSTK = minSTK > 0 ? minSTK + missedShots : 0;
+  const maxTotalSTK = maxSTK > 0 ? maxSTK + missedShots : 0;
+  const magDumpMs = hasValidMag && hasValidTiming ? getShotsTTK(magNum) : null;
 
   const effectiveBurstRPM = (fireMode === 'burst' && hasValidTiming)
     ? Math.round((60000 * bcNum) / ((bcNum - 1) * fiNum + bdNum))
@@ -1993,7 +2012,7 @@ function App() {
               </>
             )}
 
-            <div className="input-group" style={{ marginBottom: 0 }}>
+            <div className="input-group">
               <label>{t('app.missed_shots')}</label>
               <div className="counter-control">
                 <button
@@ -2030,6 +2049,24 @@ function App() {
                   </svg>
                 </button>
               </div>
+            </div>
+
+            <div className="input-group" style={{ marginBottom: 0 }}>
+              <label htmlFor="mag-size-input">{t('app.mag_size')}</label>
+              <input
+                id="mag-size-input"
+                type="number"
+                value={magSize}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || /^\d+$/.test(val)) {
+                    setMagSize(val);
+                  }
+                }}
+                placeholder="e.g. 30"
+                min="1"
+                step="1"
+              />
             </div>
           </div>
 
@@ -2350,12 +2387,46 @@ function App() {
                     }
                   }
 
+                  const kpmMinVal = hasValidMag && maxTotalSTK > 0 ? formatKPM(magNum / maxTotalSTK) : '';
+                  const kpmMaxVal = hasValidMag && minTotalSTK > 0 ? formatKPM(magNum / minTotalSTK) : '';
+                  const kpmValueText =
+                    minTotalSTK === maxTotalSTK ? kpmMaxVal : `${kpmMinVal} – ${kpmMaxVal}`;
+                  const kpmSubText =
+                    minTotalSTK === maxTotalSTK
+                      ? t('app.kpm_stk_single', minTotalSTK)
+                      : t('app.kpm_stk_range', minTotalSTK, maxTotalSTK);
+
                   return (
                     <>
                       {hasValidTiming && expectedTTK > 0 && (
-                        <div style={{ marginBottom: '1.5rem', padding: '1rem', backgroundColor: 'rgba(255, 152, 0, 0.1)', border: '1px solid var(--accent-color)', borderRadius: '4px' }}>
+                        <div
+                          style={{
+                            marginBottom: hasValidMag ? '0.85rem' : '1.5rem',
+                            padding: '1rem',
+                            backgroundColor: 'rgba(255, 152, 0, 0.1)',
+                            border: '1px solid var(--accent-color)',
+                            borderRadius: '4px',
+                          }}
+                        >
                           <span style={{ fontSize: '1.1rem', fontWeight: 'bold' }}>{t('avg.ttk')}</span>
                           <span style={{ color: 'var(--accent-color)', fontSize: '1.2rem', fontWeight: 'bold' }}>{formatTTK(expectedTTK)} ms</span>
+                        </div>
+                      )}
+
+                      {hasValidMag && minTotalSTK > 0 && maxTotalSTK > 0 && (
+                        <div className="ammo-metrics-row">
+                          <div className="ammo-metric-card">
+                            <span className="ammo-metric-label">{t('app.kpm_label')}</span>
+                            <span className="ammo-metric-value">{kpmValueText}</span>
+                            <span className="ammo-metric-sub">{kpmSubText}</span>
+                          </div>
+                          {magDumpMs !== null && (
+                            <div className="ammo-metric-card">
+                              <span className="ammo-metric-label">{t('app.mag_dump_time')}</span>
+                              <span className="ammo-metric-value">{formatMagDumpSeconds(magDumpMs)} s</span>
+                              <span className="ammo-metric-sub">{magNum} {t('app.rounds_unit')}</span>
+                            </div>
+                          )}
                         </div>
                       )}
                       
@@ -2616,17 +2687,28 @@ function App() {
                 </div>
               </>
             ) : (
-              <div style={{
-                backgroundColor: 'rgba(255, 152, 0, 0.1)',
-                border: '1px solid var(--accent-color)',
-                padding: '1.5rem',
-                borderRadius: '8px',
-                textAlign: 'center',
-                marginTop: '2rem'
-              }}>
-                <h3 style={{ color: 'var(--accent-color)', marginTop: 0 }}>{t('prob.waiting')}</h3>
-                <p style={{ opacity: 0.8 }}>{t('prob.enter_valid')}</p>
-              </div>
+              <>
+                <div style={{
+                  backgroundColor: 'rgba(255, 152, 0, 0.1)',
+                  border: '1px solid var(--accent-color)',
+                  padding: '1.5rem',
+                  borderRadius: '8px',
+                  textAlign: 'center',
+                  marginTop: '2rem'
+                }}>
+                  <h3 style={{ color: 'var(--accent-color)', marginTop: 0 }}>{t('prob.waiting')}</h3>
+                  <p style={{ opacity: 0.8 }}>{t('prob.enter_valid')}</p>
+                </div>
+                {magDumpMs !== null && (
+                  <div className="ammo-metrics-row" style={{ marginTop: '1rem', marginBottom: 0 }}>
+                    <div className="ammo-metric-card">
+                      <span className="ammo-metric-label">{t('app.mag_dump_time')}</span>
+                      <span className="ammo-metric-value">{formatMagDumpSeconds(magDumpMs)} s</span>
+                      <span className="ammo-metric-sub">{magNum} {t('app.rounds_unit')}</span>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
