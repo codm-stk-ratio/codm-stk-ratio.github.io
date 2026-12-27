@@ -66,6 +66,174 @@ function formatChartPercent(cumulProb: number): string {
   return `${rounded}%`;
 }
 
+function getModeInfinityDistance(mode: string): number {
+  return mode === 'br' ? 1000 : 300;
+}
+
+function isInfiniteRangeEnd(
+  to: string | undefined,
+  isLastCol: boolean,
+  mode: string
+): boolean {
+  if (!isLastCol || to === undefined) return false;
+  const trimmed = to.trim();
+  if (trimmed === '∞' || trimmed.toLowerCase() === 'infinity') return true;
+  const num = parseFloat(trimmed);
+  if (isNaN(num)) return false;
+  return Math.abs(num - getModeInfinityDistance(mode)) < 1e-6;
+}
+
+function formatRangeEndDisplay(
+  to: string | undefined,
+  isLastCol: boolean,
+  mode: string
+): string {
+  if (to === undefined) return '';
+  return isInfiniteRangeEnd(to, isLastCol, mode) ? '∞' : `${to}m`;
+}
+
+function formatRangeSpan(
+  from: string | undefined,
+  to: string | undefined,
+  isLastCol: boolean,
+  mode: string
+): string {
+  if (from === undefined || to === undefined) return '';
+  return `${from} - ${formatRangeEndDisplay(to, isLastCol, mode)}`;
+}
+
+type ChartColumnLayoutInput = {
+  from?: string;
+  to?: string;
+  isInfinite: boolean;
+};
+
+type ChartColumnLayout = {
+  x0: number;
+  x1: number;
+  w: number;
+  xMid: number;
+};
+
+function getChartColumnLayouts(
+  cols: ChartColumnLayoutInput[],
+  padL: number,
+  plotW: number
+): ChartColumnLayout[] {
+  const nCols = cols.length;
+  if (nCols === 0) return [];
+  if (nCols === 1) {
+    return [{ x0: padL, x1: padL + plotW, w: plotW, xMid: padL + plotW / 2 }];
+  }
+
+  const parsed = cols.map((col, i) => {
+    const startNum = parseFloat(col.from ?? '');
+    const endNum = parseFloat(col.to ?? '');
+    const isInf = col.isInfinite && i === nCols - 1;
+    const validFinite = !isInf && !isNaN(startNum) && !isNaN(endNum) && endNum > startNum;
+    const validInf =
+      isInf &&
+      !isNaN(startNum) &&
+      (col.to?.trim() === '∞' || (!isNaN(endNum) && endNum > startNum));
+    return {
+      isInf,
+      valid: validFinite || validInf,
+      span: validFinite ? endNum - startNum : 0,
+    };
+  });
+
+  const allValid = parsed.every(p => p.valid);
+  let widths: number[];
+
+  if (!allValid) {
+    widths = new Array<number>(nCols).fill(plotW / nCols);
+  } else {
+    const hasInfLast = parsed[nCols - 1].isInf;
+    const finiteTotal = parsed
+      .slice(0, hasInfLast ? nCols - 1 : nCols)
+      .reduce((sum, p) => sum + p.span, 0);
+
+    if (finiteTotal <= 0) {
+      widths = new Array<number>(nCols).fill(plotW / nCols);
+    } else {
+      const weights = new Array<number>(nCols).fill(0);
+      if (hasInfLast) {
+        // Reserve ~20-25% tail width for an infinite final range so finite ranges stay proportional and legible
+        const infFraction = nCols === 2 ? 0.25 : nCols <= 4 ? 0.22 : 0.20;
+        for (let i = 0; i < nCols - 1; i++) {
+          weights[i] = parsed[i].span;
+        }
+        weights[nCols - 1] = finiteTotal * (infFraction / (1 - infFraction));
+      } else {
+        for (let i = 0; i < nCols; i++) {
+          weights[i] = parsed[i].span;
+        }
+      }
+
+      const minW = Math.min(86, plotW / nCols);
+      widths = new Array<number>(nCols).fill(0);
+      const fixed = new Array<boolean>(nCols).fill(false);
+      let remainingW = plotW;
+
+      while (true) {
+        let rawSum = 0;
+        for (let i = 0; i < nCols; i++) {
+          if (!fixed[i]) rawSum += weights[i];
+        }
+        if (rawSum <= 0) break;
+
+        let clampedAny = false;
+        for (let i = 0; i < nCols; i++) {
+          if (!fixed[i]) {
+            const share = (weights[i] / rawSum) * remainingW;
+            if (share < minW) {
+              widths[i] = minW;
+              fixed[i] = true;
+              remainingW -= minW;
+              clampedAny = true;
+            }
+          }
+        }
+        if (!clampedAny) {
+          for (let i = 0; i < nCols; i++) {
+            if (!fixed[i]) {
+              widths[i] = (weights[i] / rawSum) * remainingW;
+            }
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  let curX = padL;
+  return widths.map((w, idx) => {
+    const x0 = curX;
+    const x1 = idx === nCols - 1 ? padL + plotW : curX + w;
+    curX = x1;
+    return { x0, x1, w: x1 - x0, xMid: (x0 + x1) / 2 };
+  });
+}
+
+function getPillBoxMetrics(colW: number, labelText: string, showChartPercent: boolean) {
+  const pillW = Math.min(showChartPercent ? 144 : 96, Math.max(44, colW - 8));
+  const estTextW = labelText.length * 8.0;
+  const maxInnerW = pillW - 10;
+  const fontSize = estTextW > maxInnerW
+    ? Math.max(10, Math.floor(17 * (maxInnerW / estTextW)))
+    : 17;
+  return { pillW, fontSize };
+}
+
+function getColumnHeaderFonts(colW: number, distLabel: string) {
+  const titleFontSize = colW < 95 ? Math.max(13, Math.floor(19 * ((colW - 8) / 76))) : 19;
+  const distFontSize =
+    colW < 105 && distLabel
+      ? Math.max(11, Math.floor(16.5 * ((colW - 8) / Math.max(60, distLabel.length * 7.6))))
+      : 16.5;
+  return { titleFontSize, distFontSize };
+}
+
 const GAME_MODES = [
   { id: 'mp', name: 'app.mp_100', defaultHp: 100 },
   { id: 'br', name: 'app.br_300', defaultHp: 300 },
@@ -789,7 +957,7 @@ function App() {
     const baseDamages = { ...damages };
     setExtractedRanges([
       { rangeIndex: 1, from: '0', to: '20', damages: { ...baseDamages } },
-      { rangeIndex: 2, from: '20', to: '300', damages: { ...baseDamages } },
+      { rangeIndex: 2, from: '20', to: String(getModeInfinityDistance(mode)), damages: { ...baseDamages } },
     ]);
     setSelectedRangeIndex(0);
   };
@@ -1004,16 +1172,20 @@ function App() {
     if (!rangeEditor) return;
     const { kind, colIdx, boundaryVal, startVal, endVal } = rangeEditor;
     const hasNext = colIdx < extractedRanges.length - 1;
-    const cleanNum = (s: string) => {
+    const cleanNum = (s: string, allowInfinity = false) => {
       const tStr = s.trim();
+      if (allowInfinity && (tStr === '∞' || tStr.toLowerCase() === 'infinity')) {
+        return String(getModeInfinityDistance(mode));
+      }
       if (tStr === '' || !/^\d+(\.\d+)?$/.test(tStr)) return undefined;
       return tStr;
     };
 
     const nextRanges = extractedRanges.map((r) => ({ ...r, damages: { ...r.damages } }));
+    const isEditingLastEnd = !hasNext || (kind === 'boundary' && colIdx + 1 === nextRanges.length - 1);
     const bClean = cleanNum(boundaryVal);
     const sClean = cleanNum(startVal);
-    const eClean = cleanNum(endVal);
+    const eClean = cleanNum(endVal, isEditingLastEnd);
 
     if (kind === 'column_edit' && nextRanges[colIdx]) {
       nextRanges[colIdx].from = sClean;
@@ -1259,11 +1431,14 @@ function App() {
           };
         });
 
+        const isLastCol = idx === sourceRanges.length - 1;
         return {
           idx,
           rangeIndex: r.rangeIndex,
           from: r.from,
           to: r.to,
+          isInfinite: isInfiniteRangeEnd(r.to, isLastCol, mode),
+          distLabel: formatRangeSpan(r.from, r.to, isLastCol, mode),
           levels,
         };
       })
@@ -1372,8 +1547,7 @@ function App() {
       const plotW = svgW - padL - padR;
       const plotH = svgH - padT - padB;
       const nCols = rangeChartData.length;
-      const colW = plotW / nCols;
-      const pillW = Math.min(showChartPercent ? 144 : 96, colW - 10);
+      const colLayouts = getChartColumnLayouts(rangeChartData, padL, plotW);
 
       const allYVals = rangeChartData.flatMap(d => d.levels.map(l => l.yVal));
       const { uniqueYVals, getY } = getChartYScale(allYVals, hasValidTiming, padT, plotH);
@@ -1382,9 +1556,9 @@ function App() {
       if (extractedRanges.length > 1) {
         rangeChartData.forEach((col, ci) => {
           if (col.idx !== selectedRangeIndex) return;
-          const x0 = padL + ci * colW;
+          const layout = colLayouts[ci];
           ctx.fillStyle = 'rgba(255, 152, 0, 0.08)';
-          ctx.fillRect(x0, padT, colW, plotH);
+          ctx.fillRect(layout.x0, padT, layout.w, plotH);
         });
       }
 
@@ -1411,11 +1585,10 @@ function App() {
 
       // Vertical range dividers & Top X-axis labels
       rangeChartData.forEach((col, ci) => {
-        const x0 = padL + ci * colW;
-        const x1 = x0 + colW;
-        const xMid = (x0 + x1) / 2;
+        const { x0, x1, w, xMid } = colLayouts[ci];
         const isSelected = extractedRanges.length > 1 && col.idx === selectedRangeIndex;
-        const hasDist = col.from !== undefined && col.to !== undefined;
+        const hasDist = col.distLabel !== '';
+        const { titleFontSize, distFontSize } = getColumnHeaderFonts(w, col.distLabel);
 
         ctx.strokeStyle = 'rgba(255,255,255,0.18)';
         ctx.lineWidth = 1;
@@ -1425,22 +1598,28 @@ function App() {
         ctx.stroke();
 
         if (ci === nCols - 1) {
+          ctx.save();
+          if (col.isInfinite) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.setLineDash([5, 5]);
+          }
           ctx.beginPath();
           ctx.moveTo(x1, padT);
           ctx.lineTo(x1, padT + plotH);
           ctx.stroke();
+          ctx.restore();
         }
 
         ctx.fillStyle = isSelected ? '#ff9800' : '#ffffff';
-        ctx.font = `700 19px ${fontFamily}`;
+        ctx.font = `700 ${titleFontSize}px ${fontFamily}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText(t('range.simple', col.rangeIndex), xMid, hasDist ? 26 : 38);
+        ctx.fillText(t('range.simple', col.rangeIndex), xMid, hasDist ? 26 : 38, Math.max(30, w - 6));
 
         if (hasDist) {
           ctx.fillStyle = 'rgba(255,255,255,0.75)';
-          ctx.font = `400 16.5px ${fontFamily}`;
-          ctx.fillText(`${col.from} - ${col.to}m`, xMid, 49);
+          ctx.font = `400 ${distFontSize}px ${fontFamily}`;
+          ctx.fillText(col.distLabel, xMid, 49, Math.max(30, w - 6));
         }
       });
 
@@ -1455,7 +1634,7 @@ function App() {
       // Vertical step connectors between adjacent ranges
       rangeChartData.slice(0, -1).forEach((col, ci) => {
         const nextCol = rangeChartData[ci + 1];
-        const xBound = padL + (ci + 1) * colW;
+        const xBound = colLayouts[ci].x1;
         col.levels.forEach((lvl, li) => {
           const target =
             li === col.levels.length - 1
@@ -1487,9 +1666,7 @@ function App() {
 
       // Horizontal TTK lines & labels per range
       rangeChartData.forEach((col, ci) => {
-        const x0 = padL + ci * colW;
-        const x1 = x0 + colW;
-        const xMid = (x0 + x1) / 2;
+        const { x0, x1, w, xMid } = colLayouts[ci];
 
         col.levels.forEach(lvl => {
           const py = getY(lvl.yVal);
@@ -1498,15 +1675,32 @@ function App() {
             ? `${lvl.yVal}ms`
             : `${lvl.yVal}${t('table.shots_suffix')}`;
           const labelText = showChartPercent ? `${baseLabel} (${pctStr})` : baseLabel;
+          const { pillW, fontSize: defaultFontSize } = getPillBoxMetrics(w, labelText, showChartPercent);
 
-          // Horizontal line
+          // Horizontal line (dashed tail when infinite range)
           ctx.strokeStyle = lvl.color;
           ctx.lineWidth = 4;
           ctx.lineCap = 'butt';
-          ctx.beginPath();
-          ctx.moveTo(x0, py);
-          ctx.lineTo(x1, py);
-          ctx.stroke();
+          if (col.isInfinite && w >= 40) {
+            const splitX = x1 - 18;
+            ctx.beginPath();
+            ctx.moveTo(x0, py);
+            ctx.lineTo(splitX, py);
+            ctx.stroke();
+
+            ctx.save();
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(splitX, py);
+            ctx.lineTo(x1, py);
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(x0, py);
+            ctx.lineTo(x1, py);
+            ctx.stroke();
+          }
 
           // Label pill
           ctx.fillStyle = 'rgba(15, 17, 21, 0.92)';
@@ -1517,12 +1711,19 @@ function App() {
           ctx.fill();
           ctx.stroke();
 
+          // Exact font-width fit on Canvas
+          ctx.font = `700 ${defaultFontSize}px ${fontFamily}`;
+          const measured = ctx.measureText(labelText).width;
+          const fitFontSize = measured > pillW - 10
+            ? Math.max(9.5, Math.floor(defaultFontSize * ((pillW - 10) / measured)))
+            : defaultFontSize;
+
           // Label text
           ctx.fillStyle = lvl.color;
-          ctx.font = `700 17px ${fontFamily}`;
+          ctx.font = `700 ${fitFontSize}px ${fontFamily}`;
           ctx.textAlign = 'center';
-          ctx.textBaseline = 'alphabetic';
-          ctx.fillText(labelText, xMid, py - 14);
+          ctx.textBaseline = 'middle';
+          ctx.fillText(labelText, xMid, py - 20, Math.max(24, pillW - 8));
         });
       });
 
@@ -1879,13 +2080,17 @@ function App() {
                     onChange={(e) => handleSelectRange(parseInt(e.target.value, 10))}
                     className="custom-select"
                   >
-                    {extractedRanges.map((r, idx) => (
-                      <option key={r.rangeIndex} value={idx}>
-                        {r.from !== undefined && r.to !== undefined
-                          ? t('range.with_dist', r.rangeIndex, r.from, r.to)
-                          : t('range.simple', r.rangeIndex)}
-                      </option>
-                    ))}
+                    {extractedRanges.map((r, idx) => {
+                      const isLastCol = idx === extractedRanges.length - 1;
+                      const endDisplay = formatRangeEndDisplay(r.to, isLastCol, mode);
+                      return (
+                        <option key={r.rangeIndex} value={idx}>
+                          {r.from !== undefined && r.to !== undefined
+                            ? t('range.with_dist', r.rangeIndex, r.from, endDisplay)
+                            : t('range.simple', r.rangeIndex)}
+                        </option>
+                      );
+                    })}
                   </select>
                   <svg className="select-arrow-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
                     <polyline points="6 9 12 15 18 9"></polyline>
@@ -1987,7 +2192,9 @@ function App() {
                             >
                               <div className="range-col-title">{t('range.simple', r.rangeIndex)}</div>
                               {r.from !== undefined && r.to !== undefined && (
-                                <div className="range-col-dist">{r.from} - {r.to}m</div>
+                                <div className="range-col-dist">
+                                  {formatRangeSpan(r.from, r.to, idx === extractedRanges.length - 1, mode)}
+                                </div>
                               )}
                             </th>
                             {hasNext && (
@@ -2540,8 +2747,7 @@ function App() {
                 const plotW = svgW - padL - padR;
                 const plotH = svgH - padT - padB;
                 const nCols = rangeChartData.length;
-                const colW = plotW / nCols;
-                const pillW = Math.min(showChartPercent ? 144 : 96, colW - 10);
+                const colLayouts = getChartColumnLayouts(rangeChartData, padL, plotW);
 
                 const allYVals = rangeChartData.flatMap(d => d.levels.map(l => l.yVal));
                 const { uniqueYVals, getY } = getChartYScale(allYVals, hasValidTiming, padT, plotH);
@@ -2612,13 +2818,13 @@ function App() {
                         {/* Active range highlight */}
                         {extractedRanges.length > 1 && rangeChartData.map((col, ci) => {
                           if (col.idx !== selectedRangeIndex) return null;
-                          const x0 = padL + ci * colW;
+                          const layout = colLayouts[ci];
                           return (
                             <rect
                               key={`active-bg-${col.rangeIndex}`}
-                              x={x0}
+                              x={layout.x0}
                               y={padT}
-                              width={colW}
+                              width={layout.w}
                               height={plotH}
                               fill="rgba(255, 152, 0, 0.08)"
                             />
@@ -2655,11 +2861,10 @@ function App() {
 
                         {/* Vertical range dividers & Top X-axis labels */}
                         {rangeChartData.map((col, ci) => {
-                          const x0 = padL + ci * colW;
-                          const x1 = x0 + colW;
-                          const xMid = (x0 + x1) / 2;
+                          const { x0, x1, w, xMid } = colLayouts[ci];
                           const isSelected = extractedRanges.length > 1 && col.idx === selectedRangeIndex;
-                          const hasDist = col.from !== undefined && col.to !== undefined;
+                          const hasDist = col.distLabel !== '';
+                          const { titleFontSize, distFontSize } = getColumnHeaderFonts(w, col.distLabel);
 
                           return (
                             <g
@@ -2683,7 +2888,8 @@ function App() {
                                   y1={padT}
                                   x2={x1}
                                   y2={padT + plotH}
-                                  stroke="rgba(255,255,255,0.18)"
+                                  stroke={col.isInfinite ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.18)'}
+                                  strokeDasharray={col.isInfinite ? '5 5' : undefined}
                                   strokeWidth="1"
                                 />
                               )}
@@ -2692,7 +2898,7 @@ function App() {
                                 y={hasDist ? 26 : 38}
                                 textAnchor="middle"
                                 fill={isSelected ? '#ff9800' : '#ffffff'}
-                                fontSize="19"
+                                fontSize={titleFontSize}
                                 fontWeight="700"
                               >
                                 {t('range.simple', col.rangeIndex)}
@@ -2703,9 +2909,9 @@ function App() {
                                   y={49}
                                   textAnchor="middle"
                                   fill="rgba(255,255,255,0.75)"
-                                  fontSize="16.5"
+                                  fontSize={distFontSize}
                                 >
-                                  {col.from} - {col.to}m
+                                  {col.distLabel}
                                 </text>
                               )}
                             </g>
@@ -2725,7 +2931,7 @@ function App() {
                         {/* Vertical step connectors between adjacent ranges */}
                         {rangeChartData.slice(0, -1).map((col, ci) => {
                           const nextCol = rangeChartData[ci + 1];
-                          const xBound = padL + (ci + 1) * colW;
+                          const xBound = colLayouts[ci].x1;
                           return col.levels.map((lvl, li) => {
                             const target =
                               li === col.levels.length - 1
@@ -2757,9 +2963,7 @@ function App() {
 
                         {/* Horizontal TTK lines & labels per range */}
                         {rangeChartData.map((col, ci) => {
-                          const x0 = padL + ci * colW;
-                          const x1 = x0 + colW;
-                          const xMid = (x0 + x1) / 2;
+                          const { x0, x1, w, xMid } = colLayouts[ci];
 
                           return col.levels.map((lvl, li) => {
                             const py = getY(lvl.yVal);
@@ -2768,6 +2972,9 @@ function App() {
                               ? `${lvl.yVal}ms`
                               : `${lvl.yVal}${t('table.shots_suffix')}`;
                             const labelText = showChartPercent ? `${baseLabel} (${pctStr})` : baseLabel;
+                            const { pillW, fontSize: pillFontSize } = getPillBoxMetrics(w, labelText, showChartPercent);
+                            const hasInfDash = col.isInfinite && w >= 40;
+                            const splitX = x1 - 18;
 
                             return (
                               <g
@@ -2777,14 +2984,36 @@ function App() {
                                   if (extractedRanges.length > 1) handleSelectRange(col.idx);
                                 }}
                               >
-                                <line
-                                  x1={x0}
-                                  y1={py}
-                                  x2={x1}
-                                  y2={py}
-                                  stroke={lvl.color}
-                                  strokeWidth="4"
-                                />
+                                {hasInfDash ? (
+                                  <>
+                                    <line
+                                      x1={x0}
+                                      y1={py}
+                                      x2={splitX}
+                                      y2={py}
+                                      stroke={lvl.color}
+                                      strokeWidth="4"
+                                    />
+                                    <line
+                                      x1={splitX}
+                                      y1={py}
+                                      x2={x1}
+                                      y2={py}
+                                      stroke={lvl.color}
+                                      strokeWidth="4"
+                                      strokeDasharray="5 4"
+                                    />
+                                  </>
+                                ) : (
+                                  <line
+                                    x1={x0}
+                                    y1={py}
+                                    x2={x1}
+                                    y2={py}
+                                    stroke={lvl.color}
+                                    strokeWidth="4"
+                                  />
+                                )}
                                 <rect
                                   x={xMid - pillW / 2}
                                   y={py - 33}
@@ -2797,10 +3026,11 @@ function App() {
                                 />
                                 <text
                                   x={xMid}
-                                  y={py - 14}
+                                  y={py - 20}
+                                  dominantBaseline="central"
                                   textAnchor="middle"
                                   fill={lvl.color}
-                                  fontSize="17"
+                                  fontSize={pillFontSize}
                                   fontWeight="700"
                                 >
                                   {labelText}
@@ -2942,7 +3172,12 @@ function App() {
         const hasNext = colIdx < extractedRanges.length - 1;
         const curLabel = t('range.simple', curCol.rangeIndex);
         const nextLabel = hasNext ? t('range.simple', extractedRanges[colIdx + 1].rangeIndex) : '';
-        const isValidNum = (v: string) => v === '' || /^\d*\.?\d*$/.test(v);
+        const isValidNum = (v: string, allowInf = false) =>
+          v === '' ||
+          /^\d*\.?\d*$/.test(v) ||
+          (allowInf && v.trim() === '∞');
+        const infDistanceStr = String(getModeInfinityDistance(mode));
+        const mergedIsLast = !hasNext || (!hasPrev && extractedRanges.length === 2);
 
         const absorberCol = hasPrev
           ? extractedRanges[colIdx - 1]
@@ -2952,22 +3187,21 @@ function App() {
         const absorberLabel = absorberCol ? t('range.simple', absorberCol.rangeIndex) : '';
         const mergedFrom = hasPrev ? absorberCol?.from : curCol.from;
         const mergedTo = hasPrev ? (curCol.to ?? extractedRanges[colIdx + 1]?.from) : absorberCol?.to;
+        const mergedToDisplay = formatRangeEndDisplay(mergedTo, mergedIsLast, mode);
         const deleteDesc = absorberCol
           ? mergedFrom !== undefined && mergedTo !== undefined
-            ? t('table.delete_fill_hint_dist', absorberLabel, mergedFrom, mergedTo)
+            ? t('table.delete_fill_hint_dist', absorberLabel, mergedFrom, mergedToDisplay)
             : t('table.delete_fill_hint', absorberLabel)
           : '';
-        const curSpanLabel =
-          curCol.from !== undefined && curCol.to !== undefined
-            ? `${curCol.from} - ${curCol.to}m`
-            : '';
+        const curSpanLabel = formatRangeSpan(curCol.from, curCol.to, !hasNext, mode);
 
         const renderRangeField = (
           label: string,
           value: string,
           field: 'boundaryVal' | 'startVal' | 'endVal',
           placeholder: string,
-          shouldAutoFocus = false
+          shouldAutoFocus = false,
+          allowInfinity = false
         ) => (
           <div className="input-group" style={{ marginBottom: 0 }}>
             <label>{label}</label>
@@ -2977,7 +3211,7 @@ function App() {
               autoFocus={shouldAutoFocus}
               value={value}
               onChange={(e) => {
-                if (isValidNum(e.target.value)) {
+                if (isValidNum(e.target.value, allowInfinity)) {
                   setRangeEditor((prev) => (prev ? { ...prev, [field]: e.target.value } : null));
                 }
               }}
@@ -3101,11 +3335,12 @@ function App() {
                         )}
                       {(!hasNext || colIdx + 1 === extractedRanges.length - 1) &&
                         renderRangeField(
-                          t('table.range_to', hasNext ? nextLabel : curLabel),
+                          `${t('table.range_to', hasNext ? nextLabel : curLabel)} (${infDistanceStr} = ∞)`,
                           endVal,
                           'endVal',
-                          '300',
-                          !hasNext
+                          infDistanceStr,
+                          !hasNext,
+                          true
                         )}
                     </>
                   ) : (
@@ -3118,11 +3353,14 @@ function App() {
                         true
                       )}
                       {renderRangeField(
-                        t('table.range_to', curLabel),
+                        !hasNext
+                          ? `${t('table.range_to', curLabel)} (${infDistanceStr} = ∞)`
+                          : t('table.range_to', curLabel),
                         endVal,
                         'endVal',
-                        '300',
-                        false
+                        !hasNext ? infDistanceStr : '60',
+                        false,
+                        !hasNext
                       )}
                     </>
                   )}

@@ -135,8 +135,14 @@ function sanitizeNumberString(val: unknown): string | null {
   return null;
 }
 
-function sanitizeDistanceString(val: unknown): string | undefined {
+function sanitizeDistanceString(val: unknown, mode = 'mp'): string | undefined {
   if (val === null || val === undefined) return undefined;
+  if (typeof val === 'string') {
+    const trimmed = val.trim().toLowerCase();
+    if (trimmed === '∞' || trimmed === 'infinity') {
+      return mode === 'br' ? '1000' : '300';
+    }
+  }
   const s = sanitizeNumberString(val);
   if (s === null || s === '') return undefined;
   return s;
@@ -156,7 +162,7 @@ function extractJsonText(rawText: string): string {
   return trimmed;
 }
 
-function applyParsedTablePatch(current: TableEditState, rawJson: string): TableEditResult {
+function applyParsedTablePatch(current: TableEditState, rawJson: string, mode = 'mp'): TableEditResult {
   const parsed = JSON.parse(extractJsonText(rawJson)) as {
     damages?: Partial<Record<string, unknown>>;
     ranges?: Array<{
@@ -206,9 +212,9 @@ function applyParsedTablePatch(current: TableEditState, rawJson: string): TableE
       }
 
       const fromVal =
-        'from' in rawRange ? sanitizeDistanceString(rawRange.from) : origRange?.from;
+        'from' in rawRange ? sanitizeDistanceString(rawRange.from, mode) : origRange?.from;
       const toVal =
-        'to' in rawRange ? sanitizeDistanceString(rawRange.to) : origRange?.to;
+        'to' in rawRange ? sanitizeDistanceString(rawRange.to, mode) : origRange?.to;
 
       sanitizedRanges.push({
         rangeIndex: idx + 1,
@@ -294,7 +300,8 @@ function buildSystemPrompt(): string {
     '2. When ranges array is empty and user only modifies individual body part values: return updated "damages" object with all 6 keys (keeping untouched parts as-is).',
     '3. When ranges array is empty and user explicitly creates a multi-range table: return the full "ranges" array and set "selectedRangeIndex": 0.',
     '4. Support arithmetic/percentage edits (e.g. "+5", "-10%", "* 1.2", "copy range 1 to range 2") accurately, rounding numbers cleanly up to 2 decimals as strings or numbers.',
-    '5. Output raw JSON object with shape: {"damages": {...}, "ranges": [...], "selectedRangeIndex": number}. Omit "ranges" only when ranges should remain empty [].',
+    '5. In "mp" mode, final range "to" of "300" means infinity (∞); in "br" mode, final range "to" of "1000" means infinity (∞). Any other numeric end is a finite max range.',
+    '6. Output raw JSON object with shape: {"damages": {...}, "ranges": [...], "selectedRangeIndex": number}. Omit "ranges" only when ranges should remain empty [].',
   ].join('\n');
 }
 
@@ -505,5 +512,5 @@ export async function requestDamageTableEdit(params: {
     throw new Error('EMPTY_RESPONSE');
   }
 
-  return applyParsedTablePatch(state, text);
+  return applyParsedTablePatch(state, text, mode);
 }
