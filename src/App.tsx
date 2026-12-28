@@ -884,6 +884,12 @@ function App() {
       setExtractedRanges(result.ranges);
       setSelectedRangeIndex(0);
       setDamages({ ...result.ranges[0].damages });
+      if (result.fireInterval) {
+        setFireInterval(result.fireInterval);
+      }
+      if (result.magSize) {
+        setMagSize(result.magSize);
+      }
       setModalState('none');
     } finally {
       setIsScanning(false);
